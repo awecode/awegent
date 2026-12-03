@@ -47,8 +47,12 @@ if (!company) {
   console.error("A company name is needed.");
   process.exit(1);
 }
+const companyKey = slugify(company);
 const values = {
   company,
+  companyKey,
+  // A JavaScript name for the company's import, for example "acmeBakery".
+  companyIdentifier: companyKey.replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase()).replace(/^(\d)/, "_$1"),
   description: await ask("What it does, in a short phrase", "a company"),
   botName: await ask("Bot name", `${company} OS`),
   timezone: await ask("Timezone", Intl.DateTimeFormat().resolvedOptions().timeZone),
@@ -76,6 +80,7 @@ rl.close();
 await cp(TEMPLATE, target, { recursive: true });
 // npm leaves .gitignore out of published packages, so the template keeps it as "gitignore".
 await rename(path.join(target, "gitignore"), path.join(target, ".gitignore"));
+await rename(path.join(target, "companies", "_company"), path.join(target, "companies", companyKey));
 for (const file of await files(target)) {
   const text = await readFile(file, "utf8");
   await writeFile(file, text.replace(/\{\{(\w+)\}\}/g, (all, key) => (key in values ? values[key] : all)));
@@ -87,10 +92,10 @@ const left = [
   ...(values.hyperdriveId === REPLACE_ME ? ["Create the Hyperdrive config for your Postgres and put its id in wrangler.jsonc"] : []),
   "Create an AI Gateway named like NUXT_AI_GATEWAY_ID with your Vertex AI key, and set NUXT_AI_VERTEX_PROJECT_ID",
   ...(values.botUsername === REPLACE_ME ? ["Make a bot with BotFather (privacy off) and set NUXT_TELEGRAM_BOT_USERNAME"] : []),
-  "Write the company context in knowledge/company.md",
+  `Write the company context in companies/${companyKey}/knowledge/team.md`,
   "pnpm run deploy, then set the secrets: npx wrangler secret put NUXT_TELEGRAM_BOT_TOKEN, NUXT_TELEGRAM_WEBHOOK_SECRET, NUXT_ADMIN_TOKEN",
   "Connect Telegram: POST /admin/telegram/setup with the admin token",
-  "@mention the bot in your group, add the chat id it replies with to groups in awegent.config.ts, and deploy again",
+  `@mention the bot in your group, add the chat id it replies with to groups in companies/${companyKey}/index.ts, and deploy again`,
 ];
 console.log(`\nCreated ${target}. Next:\n${left.map((step, i) => `${i + 1}. ${step}`).join("\n")}`);
 

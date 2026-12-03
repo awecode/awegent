@@ -1,7 +1,7 @@
 import { Agent } from "agents";
 import { generateText, isStepCount, tool, type ToolSet } from "ai";
 import { z } from "zod";
-import type { AssistantConfig } from "./config.ts";
+import type { AssistantConfig, CompanyConfig } from "./config.ts";
 import { config } from "./active-config.ts";
 import {
   type Proposal,
@@ -24,8 +24,7 @@ import {
   upsertMember,
   voteKeyboard,
 } from "./approvals.ts";
-import { assistantForChat, hasTools } from "./assistants.ts";
-import { type AwegentPlugin, changeKindsOf } from "./plugin.ts";
+import { changeKindOf, databaseUrl, hasTools, pluginsOf, proposesChanges, setupForChat } from "./companies.ts";
 import {
   type ChangeButton,
   type ChangeKind,
@@ -188,23 +187,6 @@ interface VoteMessagePayload {
 /** Charts one reply may post. */
 const MAX_CHARTS_PER_REPLY = 3;
 
-/** The kinds of change the plugins propose, by the key stored with each change. Built on first use, after the config is set. */
-let changeKinds: Record<string, ChangeKind> | null = null;
-function changeKind(key: string): ChangeKind | undefined {
-  changeKinds ??= changeKindsOf(config.plugins);
-  return changeKinds[key];
-}
-
-/** The plugins an assistant uses. */
-function pluginsOf(assistant: AssistantConfig): AwegentPlugin[] {
-  return config.plugins.filter((plugin) => assistant.plugins.includes(plugin.name));
-}
-
-/** Whether an assistant has a plugin that proposes changes (then it may also post pictures from the web). */
-function proposesChanges(assistant: AssistantConfig): boolean {
-  return pluginsOf(assistant).some((plugin) => Object.keys(plugin.changeKinds ?? {}).length > 0);
-}
-
 /** Change previews one reply may post. */
 const MAX_CHANGES_PER_REPLY = 5;
 
@@ -222,7 +204,7 @@ const MAX_PREVIEW_NOTE = 600;
 
 interface ApplyChangePayload {
   changeId: number;
-  /** The account (config `changes.accounts`) of the member who tapped Save. */
+  /** The account (the company's `changeAccounts`) of the member who tapped Save. */
   actAs: string;
 }
 
@@ -255,7 +237,22 @@ export class GroupAgent extends Agent<Env, GroupState> {
    * then it does nothing, even for tasks it scheduled earlier.
    */
   private get assistant(): AssistantConfig | null {
-    return assistantForChat(chatIdOf(this.name));
+    return setupForChat(chatIdOf(this.name))?.assistant ?? null;
+  }
+
+  /**
+   * This group's company. Everything the group's tools reach (database, plugins, Save accounts)
+   * comes from it. Throws when the group is no longer listed; callers have checked the assistant first.
+   */
+  private get company(): CompanyConfig {
+    const setup = setupForChat(chatIdOf(this.name));
+    if (!setup) throw new Error(`Group ${this.name} is not listed by any company.`);
+    return setup.company;
+  }
+
+  /** A kind of change from this group's company's plugins. */
+  private changeKind(key: string): ChangeKind | undefined {
+    return changeKindOf(this.company, key);
   }
 
   /**
@@ -270,7 +267,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
       ...(has("files") ? (requester ? this.fileTools(requester) : this.fileReadTools()) : {}),
       ...(has("database") ? this.databaseTools() : {}),
       ...(has("charts") ? this.chartTools(charts) : {}),
-      ...(has("web") ? this.webTools(proposesChanges(assistant) && requester !== null) : {}),
+      ...(has("web") ? this.webTools(proposesChanges(this.company, assistant) && requester !== null) : {}),
       ...(requester ? this.pluginTools(assistant, requester, changes) : {}),
     };
   }
@@ -521,7 +518,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
     const startedAt = Date.now();
     const result = await generateText({
       model: this.model(options.modelId),
-      instructions: buildInstructions(config, options.assistant, {
+      instructions: buildInstructions(config, this.company, options.assistant, {
         groupTitle: group?.title ?? null,
         botUsername: this.bot.username,
         now: Date.now(),
@@ -529,14 +526,14 @@ export class GroupAgent extends Agent<Env, GroupState> {
         tasks: tasks.map(describeTask).join("\n"),
         unaddressed: options.unaddressed,
         scheduledTask: options.scheduledTask,
-        pluginPrompt: pluginsOf(options.assistant).flatMap(
+        pluginPrompt: pluginsOf(this.company, options.assistant).flatMap(
           (plugin) =>
             plugin.prompt?.({
               has: (tools) => hasTools(options.assistant, tools),
               sourcesToConfirm: config.web.sourcesToConfirm,
             }) ?? [],
         ),
-        webImages: proposesChanges(options.assistant),
+        webImages: proposesChanges(this.company, options.assistant),
       }),
       messages,
       tools: options.tools,
@@ -1027,7 +1024,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
   /** Runs database work, turning errors into a message the model can act on (for example a wrong column name). */
   private async database<T>(work: (client: pg.Client) => Promise<T>): Promise<T | { ok: false; error: string }> {
     try {
-      return await withClient(this.env.HYPERDRIVE.connectionString, work);
+      return await withClient(databaseUrl(this.env, this.company), work);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       // undefined_table: the cached table list may be out of date, so the next list_tables reads it again.
@@ -1044,7 +1041,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
     const maxAgeMs = config.data.postgres.tableListCacheHours * 3_600_000;
     const cached = fresh ? undefined : await this.ctx.storage.get<{ at: number; tables: TableInfo[] }>("pgTables");
     if (cached && Date.now() - cached.at < maxAgeMs) return cached.tables;
-    const tables = await withClient(this.env.HYPERDRIVE.connectionString, listTables);
+    const tables = await withClient(databaseUrl(this.env, this.company), listTables);
     await this.ctx.storage.put("pgTables", { at: Date.now(), tables });
     return tables;
   }
@@ -1323,7 +1320,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
     try {
       decision = await decideChimeIn(this.env, this.env.NUXT_AI_CHIME_IN_MODEL, {
         botName: config.name,
-        company: config.company,
+        company: this.company,
         timeZone: config.timezone,
         memories: formatMemories(memories),
         recent,
@@ -1369,8 +1366,8 @@ export class GroupAgent extends Agent<Env, GroupState> {
             const findings = await searchWeb(this.env, {
               question,
               urls,
-              company: config.company,
-              notes: config.web.researchNotes,
+              company: this.company,
+              notes: this.company.researchNotes,
               sourcesToConfirm: config.web.sourcesToConfirm,
               timeoutSeconds,
             });
@@ -1448,7 +1445,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
   /** The tools of the assistant's plugins, for a reply to `requester`. */
   private pluginTools(assistant: AssistantConfig, requester: Voter, changes: number[]): ToolSet {
     const context = { proposeChange: (kind: string, change: unknown) => this.proposeChange(kind, change, requester, changes) };
-    return Object.assign({}, ...pluginsOf(assistant).map((plugin) => plugin.tools?.(context) ?? {}));
+    return Object.assign({}, ...pluginsOf(this.company, assistant).map((plugin) => plugin.tools?.(context) ?? {}));
   }
 
   // ---------- Proposed changes (preview, Save and Cancel; see changes.ts) ----------
@@ -1470,7 +1467,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
    */
   private async proposeChange(kind: string, change: unknown, requester: Voter, changes: number[]) {
     if (changes.length >= MAX_CHANGES_PER_REPLY) return { ok: false, error: `At most ${MAX_CHANGES_PER_REPLY} previews per reply.` };
-    const photoProblem = await this.photoProblem(changeKind(kind)!.photos(change).map((p) => p.photo));
+    const photoProblem = await this.photoProblem(this.changeKind(kind)!.photos(change).map((p) => p.photo));
     if (photoProblem) return { ok: false, error: photoProblem };
     let text: string;
     try {
@@ -1492,8 +1489,8 @@ export class GroupAgent extends Agent<Env, GroupState> {
 
   /** The kind's preview text, with a company database connection for its lookups. */
   private changePreview(kind: string, change: unknown, requestedBy: string): Promise<string> {
-    return withClient(this.env.HYPERDRIVE.connectionString, (client) =>
-      changeKind(kind)!.preview(change, { requestedBy, client, sourcesToConfirm: config.web.sourcesToConfirm }),
+    return withClient(databaseUrl(this.env, this.company), (client) =>
+      this.changeKind(kind)!.preview(change, { requestedBy, client, sourcesToConfirm: config.web.sourcesToConfirm }),
     );
   }
 
@@ -1557,7 +1554,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
   /** The change's photos that get cropped, cut as they will be saved. A photo that fails is left out. */
   private async croppedPhotos(change: StoredChange) {
     const crops: Array<AttachedFile & { label: string; photo: number }> = [];
-    for (const { photo, crop, label } of changeKind(change.kind)!.photos(JSON.parse(change.change))) {
+    for (const { photo, crop, label } of this.changeKind(change.kind)!.photos(JSON.parse(change.change))) {
       if (!trimFor(crop)) continue;
       try {
         crops.push({ ...(await this.croppedPhoto(photo, crop)), label, photo });
@@ -1586,7 +1583,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
       return this.updatePreview(change, `Cancelled by ${by.name}. Nothing was changed.`);
     }
 
-    const actAs = accountFor(config.changes.accounts, query.from);
+    const actAs = accountFor(this.company.changeAccounts, query.from);
     if (!actAs) return void (await answer("Only members linked to an account can save. Ask an admin to add you."));
     if (!(await claimChange(this.env.DB, change.id, "saving", by))) return void (await answer(changeStatusText(change)));
     await answer("Saving…");
@@ -1612,7 +1609,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
     let next: typeof current;
     let preview: string;
     try {
-      next = changeKind(change.kind)!.withChoice(current, choice.field, option.value);
+      next = this.changeKind(change.kind)!.withChoice(current, choice.field, option.value);
       next.choices[button.field] = { ...choice, picked: { value: option.value, by } };
       preview = await this.changePreview(change.kind, next, change.requested_by_name);
     } catch (error) {
@@ -1629,7 +1626,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
     if (!change || change.status !== "saving") return;
     const by = change.decided_by_name ?? "someone";
     try {
-      const kind = changeKind(change.kind);
+      const kind = this.changeKind(change.kind);
       if (!kind) throw new Error(`Changes of kind "${change.kind}" can no longer be saved.`);
       const saved = await kind.save(JSON.parse(change.change), {
         env: this.env,

@@ -1,10 +1,11 @@
 // A neutral config for the core's tests. test/setup.ts makes it the active config.
-import { defineConfig } from "../../src/config.ts";
+import { defineCompany, defineConfig } from "../../src/config.ts";
 
-export default defineConfig({
-  name: "Acme OS",
-  timezone: "Asia/Kathmandu",
-  company: { name: "Acme", description: "a bakery with two shops", languageNote: "" },
+export const acme = defineCompany({
+  name: "Acme",
+  description: "a bakery with two shops",
+  languageNote: "",
+  database: "HYPERDRIVE",
   plugins: [],
   assistants: {
     cofounders: {
@@ -25,8 +26,38 @@ export default defineConfig({
     },
   },
   groups: { "-1001": "cofounders", "-1002": "operations" },
-  web: { sourcesToConfirm: 2, timeoutSeconds: 90, researchNotes: "" },
-  changes: { accounts: {}, previewExpiresHours: 48 },
+  researchNotes: "",
+  changeAccounts: {},
+});
+
+/** A second company, so tests can check that one company's groups never reach the other's. */
+export const globex = defineCompany({
+  name: "Globex",
+  description: "a print shop",
+  languageNote: "",
+  database: "HYPERDRIVE_GLOBEX",
+  plugins: [],
+  assistants: {
+    team: {
+      instructions: "You are the assistant for Globex's team.",
+      knowledge: "",
+      tools: ["database"],
+      plugins: [],
+      chimeIn: false,
+      model: null,
+    },
+  },
+  groups: { "-2001": "team" },
+  researchNotes: "",
+  changeAccounts: {},
+});
+
+export default defineConfig({
+  name: "Awecode OS",
+  timezone: "Asia/Kathmandu",
+  companies: { acme, globex },
+  web: { sourcesToConfirm: 2, timeoutSeconds: 90 },
+  changes: { previewExpiresHours: 48 },
   replies: {
     maxSteps: 20,
     thinkingLevel: "low",

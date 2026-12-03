@@ -17,9 +17,9 @@ export interface WebFindings {
 }
 
 export interface ResearchContext {
-  /** config.company: who the research is for. */
+  /** The group's company: who the research is for. */
   company: { name: string; description: string };
-  /** config.web.researchNotes: extra rules (sources, prices, what to name). */
+  /** The company's researchNotes: extra rules (sources, prices, what to name). */
   notes: string;
   sourcesToConfirm: number;
 }

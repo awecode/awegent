@@ -2,13 +2,15 @@
 // request; core modules read it through `config`. Tests set it with useConfig.
 
 import type { AwegentConfig } from "./config.ts";
-import type { AwegentPlugin } from "./plugin.ts";
+import { checkConfig } from "./companies.ts";
 
-export type ActiveConfig = AwegentConfig<string, AwegentPlugin>;
+export type ActiveConfig = AwegentConfig;
 
 let active: ActiveConfig | null = null;
 
+/** Sets the config after checking it (checkConfig), so a mistake stops the Worker at startup. */
 export function useConfig(value: ActiveConfig): void {
+  checkConfig(value);
   active = value;
 }
 

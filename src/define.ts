@@ -1,8 +1,8 @@
 // @awegent/core/define: what a deployment's config and plugins use. It loads no Worker runtime,
 // so config and plugin tests can import it in Node.
 
-export { defineConfig } from "./config.ts";
-export type { ApprovalThreshold, AssistantConfig, AwegentConfig, Policy, ToolGroup } from "./config.ts";
+export { defineCompany, defineConfig } from "./config.ts";
+export type { ApprovalThreshold, AssistantConfig, AwegentConfig, CompanyConfig, Policy, ToolGroup } from "./config.ts";
 export { definePlugin } from "./plugin.ts";
 export type { AwegentPlugin, PluginPromptContext, PluginToolContext } from "./plugin.ts";
 

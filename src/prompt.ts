@@ -1,5 +1,5 @@
 import type { FilePart, ImagePart, ModelMessage, TextPart } from "ai";
-import type { AssistantConfig, AwegentConfig } from "./config.ts";
+import type { AssistantConfig, AwegentConfig, CompanyConfig } from "./config.ts";
 import type { StoredMessage } from "./db.ts";
 
 /** A proactive reply that is exactly this is not posted. */
@@ -25,6 +25,7 @@ export function formatTime(ms: number, timeZone: string): string {
 
 export function buildInstructions(
   config: AwegentConfig,
+  company: CompanyConfig,
   assistant: AssistantConfig,
   context: {
     groupTitle: string | null;
@@ -111,7 +112,7 @@ export function buildInstructions(
       : []),
     ...(has("database")
       ? [
-          `Company database: ${config.company.name}'s data, read-only. When the company context below already names the tables and columns you need, query directly with query_database. Use list_tables and describe_tables only for data the context does not cover.`,
+          `Company database: ${company.name}'s data, read-only. When the company context below already names the tables and columns you need, query directly with query_database. Use list_tables and describe_tables only for data the context does not cover.`,
           "Answer with as few queries as possible: one query that joins tables and uses GROUP BY, counts, and sums beats many small queries (never one query per row).",
           "Never guess table or column names. If a query fails, read the error and fix the query. Say when results were cut off, and summarise rather than dumping rows.",
           "",

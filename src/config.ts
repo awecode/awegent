@@ -43,49 +43,60 @@ export interface AssistantConfig<PluginName extends string = string> {
   model: string | null;
 }
 
-export interface AwegentConfig<A extends string = string, P extends AwegentPlugin = AwegentPlugin> {
-  /** The bot's name, used in its prompt and for its own messages in the history. */
+/**
+ * One company served by the deployment. Its groups, assistants, plugins, and database are its own:
+ * a group's tools only ever reach the company the group belongs to.
+ */
+export interface CompanyConfig<A extends string = string, P extends AwegentPlugin = AwegentPlugin> {
+  /** Its name, as the assistants and web research refer to it. */
   name: string;
-  /** IANA timezone for times shown to the model, schedules, and retention. */
-  timezone: string;
-  /** The company the assistants work for. */
-  company: {
-    /** Its name, as the assistants and web research refer to it. */
-    name: string;
-    /** What it does, in a short phrase ("an online bookstore that also lists events"). Tells the quiet check and web research what matters. */
-    description: string;
-    /**
-     * The languages members write in, read by the quiet check for unmentioned messages. Give an
-     * example when a language is often written in Latin letters. Empty when members write only English.
-     */
-    languageNote: string;
-  };
+  /** What it does, in a short phrase ("an online bookstore that also lists events"). Tells the quiet check and web research what matters. */
+  description: string;
+  /**
+   * The languages members write in, read by the quiet check for unmentioned messages. Give an
+   * example when a language is often written in Latin letters. Empty when members write only English.
+   */
+  languageNote: string;
+  /**
+   * Name of the Hyperdrive binding (in wrangler.jsonc) for its Postgres database, or null when it
+   * has none. Needed by assistants with the "database" tools or a plugin that proposes changes.
+   */
+  database: string | null;
   /** Integrations with outside systems. Each assistant picks the ones it uses in its `plugins`. */
   plugins: P[];
   /** The assistants, by key. */
   assistants: Record<A, AssistantConfig<NoInfer<P["name"]>>>;
   /**
-   * Group chat id to assistant key. The bot works only in these groups: any other group gets
-   * nothing. When the bot is @mentioned in an unlisted group, it replies with the chat id to add here.
+   * Group chat id to assistant key. The bot works only in groups listed by some company: any other
+   * group gets nothing. When the bot is @mentioned in an unlisted group, it replies with the chat id to add.
    */
   groups: Record<string, NoInfer<A>>;
+  /** Extra rules for its web research: good sources, which prices count, what to name. Empty for none. */
+  researchNotes: string;
+  /**
+   * Who may tap Save on its change previews, and as which account in the outside system: Telegram
+   * user id ("123456789") or username ("@someone") to the account (for example a staff email). The
+   * change is made and logged as that account. Members not listed can ask for previews but not save them.
+   */
+  changeAccounts: Record<string, string>;
+}
+
+export interface AwegentConfig {
+  /** The bot's name, used in its prompt and for its own messages in the history. */
+  name: string;
+  /** IANA timezone for times shown to the model, schedules, and retention. */
+  timezone: string;
+  /** The companies the bot works for, by key (for example "thuprai"). Build each with defineCompany. */
+  companies: Record<string, CompanyConfig>;
   /** Web search (assistants with the "web" tools). */
   web: {
     /** Independent sources that must agree before a value counts as confirmed (✓ in a preview). */
     sourcesToConfirm: number;
     /** Longest wait for one search (one attempt, not retried) or one page or image download, in seconds. Searches took 20 to 40 s. */
     timeoutSeconds: number;
-    /** Extra rules for web research: good sources, which prices count, what to name. Empty for none. */
-    researchNotes: string;
   };
   /** Changes the assistants propose to an outside system, each a preview a member saves with a button. */
   changes: {
-    /**
-     * Who may tap Save, and as which account in the outside system: Telegram user id ("123456789")
-     * or username ("@someone") to the account (for example a staff email). The change is made and
-     * logged as that account. Members not listed can ask for previews but not save them.
-     */
-    accounts: Record<string, string>;
     /** A preview not saved within this many hours can no longer be saved. */
     previewExpiresHours: number;
   };
@@ -181,7 +192,7 @@ export interface AwegentConfig<A extends string = string, P extends AwegentPlugi
     expiresAfterHours: number;
   };
   data: {
-    /** The company's Postgres database (through Hyperdrive), read-only for now. */
+    /** Each company's Postgres database (through Hyperdrive), read-only for now. */
     postgres: {
       read: Policy;
       /** Most rows one query returns to the model. */
@@ -210,6 +221,11 @@ export interface AwegentConfig<A extends string = string, P extends AwegentPlugi
   };
 }
 
-export function defineConfig<const A extends string, const P extends AwegentPlugin>(config: AwegentConfig<A, P>): AwegentConfig<A, P> {
+export function defineConfig(config: AwegentConfig): AwegentConfig {
   return config;
+}
+
+/** Defines a company, checking that its groups name its assistants and its assistants name its plugins. */
+export function defineCompany<const A extends string, const P extends AwegentPlugin>(company: CompanyConfig<A, P>): CompanyConfig<A, P> {
+  return company;
 }

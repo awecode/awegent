@@ -10,7 +10,7 @@ pnpm create awegent my-company-os
 
 Then follow [docs/SETUP.md](docs/SETUP.md).
 
-Each company gets its own small repo: `awegent.config.ts` (assistants, groups, plugins), `knowledge/*.md` (company context), `wrangler.jsonc`, and a two-line `src/index.ts`. The core comes in as the `@awegent/core` dependency.
+A deployment is a small repo: `awegent.config.ts` (settings and the list of companies), a folder per company under `companies/` (its groups, assistants, plugins, database, and `knowledge/*.md` context), `wrangler.jsonc`, and a two-line `src/index.ts`. One deployment can serve several companies with one bot; each company's groups only reach that company's data and connections. The core comes in as the `@awegent/core` dependency.
 
 ## What runs where
 

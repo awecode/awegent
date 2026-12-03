@@ -12,13 +12,16 @@ It asks for the company name, a short description, the bot's name and Telegram u
 
 | Path | What it is |
 |---|---|
-| `awegent.config.ts` | Behavior: assistants, groups, tools, plugins, timing, policies |
-| `knowledge/*.md` | Company context the assistant reads in every conversation |
+| `awegent.config.ts` | Settings for the whole deployment (bot name, timezone, timing, policies) and the list of companies |
+| `companies/<key>/index.ts` | One company: its groups, assistants, tools, plugins, database binding, research notes, and Save accounts |
+| `companies/<key>/knowledge/*.md` | That company's context, which its assistants read in every conversation |
 | `wrangler.jsonc` | Cloudflare bindings and non-secret settings (`vars`): models, gateway id, GCP project, bot username |
 | `src/index.ts` | Builds the Worker from the config with `createWorker(config)` |
 | `.env.example` | The secrets. Production: `wrangler secret put`; local dev: `.env` |
 
 All commands below run in that folder. Run `pnpm install` first.
+
+One deployment (one Worker, one bot) can serve several companies. Each company has its own folder under `companies/`, and its groups only reach its own database, plugins, and accounts; the core checks at startup that no group is listed by two companies. To add a company, copy a company folder, change it, list it under `companies` in `awegent.config.ts`, and give it its own Hyperdrive binding (step 5).
 
 ## 2. Google Cloud
 
@@ -70,7 +73,8 @@ npx wrangler hyperdrive create <worker name>-postgres --caching-disabled \
   --connection-string="postgresql://<user>:<password>@<host>:5432/<database>"
 ```
 
-4. Local dev: `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` in `.env`, ending in `?sslmode=require`.
+4. Put the id in `wrangler.jsonc` under `hyperdrive`, with a binding name per company (the first one is `HYPERDRIVE`; add others as `HYPERDRIVE_<COMPANY>`), and set the company's `database` to that binding name. A company without a database uses `null` and gets no database tools.
+5. Local dev: `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<BINDING>` in `.env`, ending in `?sslmode=require`.
 
 ## 6. Deploy and secrets
 
@@ -103,7 +107,7 @@ curl -X POST -H "Authorization: Bearer $NUXT_ADMIN_TOKEN" https://<worker-url>/a
 
 This checks that the token matches `NUXT_TELEGRAM_BOT_USERNAME`, then points the bot's webhook at the Worker. Run it again whenever the Worker's address changes (for example after renaming the Worker).
 
-The bot works only in the groups listed under `groups` in `awegent.config.ts`. @mention it in a new group and it replies with the chat id: add it there, mapped to an assistant, and deploy. If Telegram later upgrades the group to a supergroup, the id changes (it then starts with `-100`); @mention the bot again for the new one.
+The bot works only in the groups a company lists under `groups` in `companies/<key>/index.ts`. @mention it in a new group and it replies with the chat id: add it to the right company, mapped to an assistant, and deploy. If Telegram later upgrades the group to a supergroup, the id changes (it then starts with `-100`); @mention the bot again for the new one.
 
 ## 9. Deploys on push (Workers Builds)
 

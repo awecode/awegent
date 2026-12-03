@@ -23,7 +23,7 @@ export interface ChangePhoto {
 /** What the kind's save gets: who to act as, and the posted photos cut as the preview showed them. */
 export interface SaveContext {
   env: Env;
-  /** The account the member who tapped Save is linked to (config `changes.accounts`). */
+  /** The account the member who tapped Save is linked to (the company's `changeAccounts`). */
   actAs: string;
   photo(photoMessageId: number, crop: CropBox): Promise<AttachedFile>;
 }
@@ -56,7 +56,7 @@ export interface ChangeKind<C = any> {
 // ---------- Who may save ----------
 
 /**
- * The account a Telegram user saves as, from config `changes.accounts`, whose keys are a
+ * The account a Telegram user saves as, from the company's `changeAccounts`, whose keys are a
  * Telegram user id ("123456789") or a username ("@someone", any case).
  */
 export function accountFor(accounts: Record<string, string>, user: { id: number; username?: string }): string | null {

@@ -13,5 +13,5 @@
     "allowImportingTsExtensions": true,
     "types": ["./worker-configuration.d.ts"]
   },
-  "include": ["src", "test", "awegent.config.ts"]
+  "include": ["src", "test", "companies", "awegent.config.ts"]
 }

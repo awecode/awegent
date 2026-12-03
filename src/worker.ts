@@ -5,7 +5,7 @@ import { svgToPng } from "./chart-png.ts";
 import { checkLlm } from "./llm.ts";
 import { searchWeb } from "./web.ts";
 import { type ActiveConfig, config, useConfig } from "./active-config.ts";
-import { assistantForChat } from "./assistants.ts";
+import { setupForChat } from "./companies.ts";
 import { TelegramApi, type TelegramUpdate, addsBot, isGroupChat, mentionsBot } from "./telegram.ts";
 
 /**
@@ -50,7 +50,7 @@ async function handleTelegramWebhook(request: Request, env: Env): Promise<Respon
   // Only allowed groups reach the agent (and so the company data). Others are ignored.
   const chat = update.message?.chat ?? update.callback_query?.message?.chat;
   if (!chat || !isGroupChat(chat)) return new Response("ok");
-  if (!assistantForChat(chat.id)) {
+  if (!setupForChat(chat.id)) {
     await refuseChat(env, update);
     return new Response("ok");
   }
@@ -107,17 +107,24 @@ async function handleAdmin(request: Request, env: Env, url: URL): Promise<Respon
     return Response.json(report);
   }
 
-  // One web search, to check Google Search grounding: GET /admin/web-check?q=...&model=... (model optional).
+  // One web search, to check Google Search grounding: GET /admin/web-check?q=...&company=...&model=...
+  // (company is a key from config.companies, optional when there is one; model optional).
   if (url.pathname === "/admin/web-check" && request.method === "GET") {
     const question = url.searchParams.get("q");
     if (!question) return new Response("Give the question as ?q=", { status: 400 });
+    const companyKeys = Object.keys(config.companies);
+    const companyKey = url.searchParams.get("company") ?? (companyKeys.length === 1 ? companyKeys[0]! : null);
+    if (!companyKey || !Object.hasOwn(config.companies, companyKey)) {
+      return new Response(`Give the company as ?company= (one of: ${companyKeys.join(", ")})`, { status: 400 });
+    }
+    const company = config.companies[companyKey]!;
     const started = Date.now();
     const findings = await searchWeb(env, {
       modelId: url.searchParams.get("model") ?? undefined,
       question,
       urls: url.searchParams.getAll("url"),
-      company: config.company,
-      notes: config.web.researchNotes,
+      company,
+      notes: company.researchNotes,
       sourcesToConfirm: config.web.sourcesToConfirm,
       timeoutSeconds: config.web.timeoutSeconds,
     });

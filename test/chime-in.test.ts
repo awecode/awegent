@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ACTION_CRITERIA, chimeInState } from "../src/chime-in.ts";
 import { SKIP_REPLY, buildInstructions } from "../src/prompt.ts";
-import config from "./fixtures/config.ts";
+import config, { acme } from "./fixtures/config.ts";
 
 describe("chimeInState", () => {
   const company = { name: "Acme", description: "a bakery", languageNote: "" };
@@ -26,7 +26,7 @@ describe("chimeInState", () => {
 
 describe("proactive replies", () => {
   it("tell the model to reply SKIP when there is nothing useful", () => {
-    const text = buildInstructions(config, config.assistants.cofounders, {
+    const text = buildInstructions(config, acme, acme.assistants.cofounders, {
       groupTitle: "Founders",
       botUsername: "bot",
       now: 0,
@@ -42,12 +42,12 @@ describe("tools in the prompt", () => {
   const context = { groupTitle: "g", botUsername: "bot", now: 0, memories: "", tasks: "" };
 
   it("describes only the tools the assistant has", () => {
-    const all = buildInstructions(config, config.assistants.cofounders, context);
+    const all = buildInstructions(config, acme, acme.assistants.cofounders, context);
     expect(all).toContain("your memory below, the company database, and the group's files.");
     expect(all).toContain("query_database");
     expect(all).toContain("create_task");
 
-    const bare = buildInstructions(config, { ...config.assistants.cofounders, tools: [], knowledge: "" }, context);
+    const bare = buildInstructions(config, acme, { ...acme.assistants.cofounders, tools: [], knowledge: "" }, context);
     expect(bare).toContain("check what you have: your memory below.");
     for (const name of ["query_database", "create_task", "send_chart", "list_files"]) expect(bare).not.toContain(name);
   });

@@ -5,7 +5,7 @@
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
-  // Markdown files (the company context in knowledge/) are bundled as text, and chart fonts as binary data.
+  // Markdown files (company context in companies/*/knowledge/) are bundled as text, and chart fonts as binary data.
   "rules": [
     { "type": "Text", "globs": ["**/*.md"], "fallthrough": true },
     { "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }
@@ -49,8 +49,9 @@
     }
   ],
 
-  // The company's Postgres, read-only (a login that can only SELECT), query caching off.
-  // Local dev: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE in .env.
+  // Each company's Postgres, read-only (a login that can only SELECT), query caching off. A company
+  // names its binding in its `database`; add one binding per company (HYPERDRIVE_<COMPANY>).
+  // Local dev: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<BINDING> in .env.
   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "{{hyperdriveId}}" }],
 
   // Group files. Each group has its own folder ("<group id>/").
