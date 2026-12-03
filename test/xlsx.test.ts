@@ -65,8 +65,10 @@ describe("readXlsx", () => {
 
   it("shows sheets as tab-separated text, cut at a limit", async () => {
     const sheets = await readXlsx(await zip(workbook));
-    expect(sheetsToText(sheets, 1000)).toBe("## Sheet: Sales & Tiers\nTier\tSold\nVIP\t\t40\nTotal\tTRUE");
-    expect(sheetsToText(sheets, 10)).toContain("(cut at 10 characters)");
+    const text = sheetsToText(sheets, 1000);
+    expect(text).toContain("46370 is 2026-12-14");
+    expect(text.endsWith("## Sheet: Sales & Tiers\nTier\tSold\nVIP\t\t40\nTotal\tTRUE")).toBe(true);
+    expect(sheetsToText(sheets, 120)).toContain("(cut at 120 characters)");
   });
 
   it("refuses files that are not .xlsx", async () => {

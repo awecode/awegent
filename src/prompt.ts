@@ -146,7 +146,7 @@ export function buildInstructions(
       : []),
     ...(context.inbox
       ? [
-          `Email inbox: emails sent or forwarded to ${context.inbox.address} are stored here. Use list_emails to find them and read_email to read one with its attachments (CSV and Excel as tables, PDFs and images attached). Its body and attachments are also in the group's files under emails/.`,
+          `Email inbox: emails sent or forwarded to ${context.inbox.address} are stored here. Use list_emails to find them and read_email to read one with its attachments (CSV and Excel as tables, PDFs and images attached). Its body and attachments are also in the group's files under emails/. When the data is behind a download link in the email (a report sent as "Download Excel"), use download_email_link with that link.`,
           "Email rules decide what you do when an email arrives; emails no rule fits are only stored. When someone asks you to do something whenever certain emails arrive, use add_email_rule, with emails saying which emails (sender, subject, or kind) and instruction saying what to do.",
           "Use remove_email_rule to stop a rule. To change one, add the new rule and remove the old one. Any member may add or remove rules.",
           "Active email rules:",

@@ -238,29 +238,96 @@ export async function emailForModel(bucket: R2Bucket, email: StoredEmail): Promi
   ];
   const files: EmailModelPart[] = [];
   for (const attachment of attachments) {
-    const kind = attachmentKind(attachment);
-    if (kind === "other") {
-      lines.push("", `Attachment ${attachment.name} (${attachment.mediaType}, ${attachment.bytes} bytes): not readable here.`);
-      continue;
-    }
-    if (kind === "file" && attachment.bytes > MAX_MODEL_FILE_BYTES) {
-      lines.push("", `Attachment ${attachment.name}: too large to read (${attachment.bytes} bytes).`);
-      continue;
-    }
-    const object = await bucket.get(groupPrefix(email.group_id) + attachment.path);
-    if (!object) {
-      lines.push("", `Attachment ${attachment.name}: missing from the files.`);
-      continue;
-    }
-    const bytes = new Uint8Array(await object.arrayBuffer());
-    if (kind === "file") {
-      lines.push("", `Attachment ${attachment.name}: attached below.`);
-      files.push({ type: "file", data: bytes, mediaType: attachment.mediaType, filename: attachment.name });
-    } else {
-      lines.push("", `Attachment ${attachment.name}:`, await tableText(attachment, bytes));
-    }
+    const shown = await attachmentForModel(bucket, email.group_id, attachment);
+    lines.push("", ...shown.lines);
+    if (shown.file) files.push(shown.file);
   }
   return [{ type: "text", text: lines.join("\n") }, ...files];
+}
+
+/** One stored attachment for the model: lines of text (a table, or why it cannot be read), and a file part for PDFs and images. */
+export async function attachmentForModel(
+  bucket: R2Bucket,
+  groupId: string,
+  attachment: StoredAttachment,
+): Promise<{ lines: string[]; file?: EmailModelPart }> {
+  const kind = attachmentKind(attachment);
+  if (kind === "other") return { lines: [`Attachment ${attachment.name} (${attachment.mediaType}, ${attachment.bytes} bytes): not readable here.`] };
+  if (kind === "file" && attachment.bytes > MAX_MODEL_FILE_BYTES) return { lines: [`Attachment ${attachment.name}: too large to read (${attachment.bytes} bytes).`] };
+  const object = await bucket.get(groupPrefix(groupId) + attachment.path);
+  if (!object) return { lines: [`Attachment ${attachment.name}: missing from the files.`] };
+  const bytes = new Uint8Array(await object.arrayBuffer());
+  if (kind === "file") {
+    return {
+      lines: [`Attachment ${attachment.name}: attached below.`],
+      file: { type: "file", data: bytes, mediaType: attachment.mediaType, filename: attachment.name },
+    };
+  }
+  return { lines: [`Attachment ${attachment.name}:`, await tableText(attachment, bytes)] };
+}
+
+// ---------- Files behind links ----------
+
+/** Largest file downloaded from a link in an email. */
+export const MAX_LINK_BYTES = 20 * 1024 * 1024;
+
+/** The http(s) links in an email's text, in order, without duplicates. */
+export function linksIn(text: string): string[] {
+  const found = text.match(/https?:\/\/[^\s<>"')\]]+/g) ?? [];
+  return [...new Set(found.map((link) => link.replace(/[.,;:!?*]+$/, "")))];
+}
+
+/**
+ * A file linked from an email, for reports sent as "download" links. Follows redirects; when the
+ * link ends on a web page whose address carries the real file's address (as Ticketmaster's
+ * download page does, in `targetUrl`), fetches that. Throws with a reason when it is no file.
+ */
+export async function downloadLinkedFile(url: string, fetcher: typeof fetch = fetch): Promise<{ name: string; mediaType: string; bytes: Uint8Array }> {
+  let response = await fetcher(url, { redirect: "follow" });
+  if (!response.ok) throw new Error(`The link answered ${response.status}${response.status === 403 || response.status === 404 ? " (it may have expired)" : ""}.`);
+  if (contentTypeOf(response) === "text/html") {
+    const page = new URL(response.url || url);
+    const inner = [...page.searchParams.values()].find((value) => /^https?:\/\//.test(value));
+    if (!inner) throw new Error("The link opens a web page, not a file (it may need a login).");
+    response = await fetcher(inner, { redirect: "follow" });
+    if (!response.ok) throw new Error(`The file link answered ${response.status} (it may have expired).`);
+    if (contentTypeOf(response) === "text/html") throw new Error("The link opens a web page, not a file (it may need a login).");
+    // The page's own name for the file (Ticketmaster passes it as fileName), else the response's.
+    return readDownload(response, page.searchParams.get("fileName") ?? undefined);
+  }
+  return readDownload(response);
+}
+
+function contentTypeOf(response: Response): string {
+  return (response.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+}
+
+async function readDownload(response: Response, name?: string): Promise<{ name: string; mediaType: string; bytes: Uint8Array }> {
+  const length = Number(response.headers.get("content-length") ?? 0);
+  if (length > MAX_LINK_BYTES) throw new Error(`The file is too large (${length} bytes).`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength > MAX_LINK_BYTES) throw new Error(`The file is too large (${bytes.byteLength} bytes).`);
+  const disposition = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(response.headers.get("content-disposition") ?? "")?.[1];
+  const fromPath = decodeURIComponent(new URL(response.url || "https://x/file").pathname.split("/").pop() ?? "");
+  const chosen = name || (disposition ? decodeURIComponent(disposition) : "") || fromPath || "download";
+  const mediaType = contentTypeOf(response) || "application/octet-stream";
+  return { name: attachmentFileName(chosen, 0, mediaType), mediaType: mediaTypeFor(chosen, mediaType), bytes };
+}
+
+/** Stores a downloaded file with the email's attachments. Returns the new attachment. */
+export async function addEmailAttachment(
+  env: Env,
+  email: StoredEmail,
+  file: { name: string; mediaType: string; bytes: Uint8Array },
+): Promise<StoredAttachment> {
+  const attachments = JSON.parse(email.attachments) as StoredAttachment[];
+  let name = file.name;
+  const used = new Set(["email.md", ...attachments.map((a) => a.name)]);
+  for (let n = 2; used.has(name); n++) name = `${n}-${file.name}`;
+  const attachment: StoredAttachment = { name, path: `${email.folder}/${name}`, mediaType: file.mediaType, bytes: file.bytes.byteLength };
+  await env.R2.put(groupPrefix(email.group_id) + attachment.path, file.bytes, { httpMetadata: { contentType: file.mediaType } });
+  await env.DB.prepare("UPDATE emails SET attachments = ?2 WHERE id = ?1").bind(email.id, JSON.stringify([...attachments, attachment])).run();
+  return attachment;
 }
 
 function attachmentKind(attachment: StoredAttachment): "table" | "file" | "other" {

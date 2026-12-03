@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   attachmentFileName,
+  downloadLinkedFile,
+  linksIn,
   authResults,
   bodyText,
   cleanAddress,
@@ -144,5 +146,51 @@ describe("email prompts", () => {
     expect(inbox).toContain("forwarded to acme@inbox.example.com");
     expect(inbox).toContain("#1 for sales reports");
     expect(buildInstructions(config, acme, acme.assistants.cofounders, context)).not.toContain("add_email_rule");
+  });
+});
+
+describe("files behind links", () => {
+  const xlsxType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const page = "https://one.example.com/download/fileDownload.html?fileName=Daily_Report.xlsx&targetUrl=https%3A%2F%2Ffiles.example.com%2Fr.xlsx%3Fsig%3D1";
+
+  /** A fetch that answers from a table of urls; `url` on the Response is set as after redirects. */
+  function fakeFetch(routes: Record<string, { status?: number; type: string; body?: string; finalUrl?: string; headers?: Record<string, string> }>) {
+    return (async (input: RequestInfo | URL) => {
+      const route = routes[String(input)];
+      if (!route) return new Response("missing", { status: 404 });
+      const response = new Response(route.body ?? "data", { status: route.status ?? 200, headers: { "content-type": route.type, ...route.headers } });
+      Object.defineProperty(response, "url", { value: route.finalUrl ?? String(input) });
+      return response;
+    }) as typeof fetch;
+  }
+
+  it("finds links in the text, without trailing punctuation", () => {
+    expect(linksIn("Download <https://a.example.com/x?u=1&e=2>\nsee https://b.example.com/y. and https://a.example.com/x?u=1&e=2")).toEqual([
+      "https://a.example.com/x?u=1&e=2",
+      "https://b.example.com/y",
+    ]);
+  });
+
+  it("follows a download page to the file named in its address", async () => {
+    const fetcher = fakeFetch({
+      "https://api.example.com/download?uuid=1": { type: "text/html", body: "<html>", finalUrl: page },
+      "https://files.example.com/r.xlsx?sig=1": { type: xlsxType, body: "PK" },
+    });
+    const file = await downloadLinkedFile("https://api.example.com/download?uuid=1", fetcher);
+    expect(file).toMatchObject({ name: "Daily_Report.xlsx", mediaType: xlsxType });
+    expect(new TextDecoder().decode(file.bytes)).toBe("PK");
+  });
+
+  it("downloads a plain file link, named by Content-Disposition", async () => {
+    const fetcher = fakeFetch({
+      "https://x.example.com/f": { type: "text/csv", headers: { "content-disposition": 'attachment; filename="sales.csv"' } },
+    });
+    expect(await downloadLinkedFile("https://x.example.com/f", fetcher)).toMatchObject({ name: "sales.csv", mediaType: "text/csv" });
+  });
+
+  it("explains pages that need a login and expired links", async () => {
+    const fetcher = fakeFetch({ "https://x.example.com/login": { type: "text/html" }, "https://x.example.com/old": { status: 403, type: "text/plain" } });
+    await expect(downloadLinkedFile("https://x.example.com/login", fetcher)).rejects.toThrow("may need a login");
+    await expect(downloadLinkedFile("https://x.example.com/old", fetcher)).rejects.toThrow("may have expired");
   });
 });

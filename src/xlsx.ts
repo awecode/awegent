@@ -35,9 +35,10 @@ export async function readXlsx(bytes: Uint8Array): Promise<XlsxSheet[]> {
 
 /** Sheets as CSV-like text (tab separated), cut at `maxChars`. */
 export function sheetsToText(sheets: XlsxSheet[], maxChars: number): string {
-  const text = sheets
-    .map((sheet) => [`## Sheet: ${sheet.name}`, ...sheet.rows.map((row) => row.join("\t"))].join("\n"))
-    .join("\n\n");
+  const text = [
+    "(Excel file. Dates show as Excel day numbers: days since 1899-12-30, so 46370 is 2026-12-14.)",
+    ...sheets.map((sheet) => [`## Sheet: ${sheet.name}`, ...sheet.rows.map((row) => row.join("\t"))].join("\n")),
+  ].join("\n\n");
   return text.length > maxChars ? `${text.slice(0, maxChars)}\n(cut at ${maxChars} characters)` : text;
 }
 

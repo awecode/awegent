@@ -66,8 +66,12 @@ import {
   type EmailModelPart,
   type EmailRule,
   type StoredAttachment,
+  addEmailAttachment,
   addEmailRule,
+  attachmentForModel,
   describeEmailRule,
+  downloadLinkedFile,
+  linksIn,
   describeInbox,
   emailForModel,
   getEmail,
@@ -166,6 +170,19 @@ import { retentionPlan } from "./time.ts";
 
 export function telegramGroupId(chatId: number | string): string {
   return `telegram:${chatId}`;
+}
+
+/** An email tool's result as model input: its text and files, or the error. */
+function emailPartsOutput(output: { ok: true; parts: EmailModelPart[] } | { ok: false; error: string; parts: EmailModelPart[] }) {
+  if (!output.ok) return { type: "error-text" as const, value: output.error };
+  return {
+    type: "content" as const,
+    value: output.parts.map((part) =>
+      part.type === "text"
+        ? { type: "text" as const, text: part.text }
+        : { type: "file" as const, data: { type: "data" as const, data: part.data }, mediaType: part.mediaType, filename: part.filename },
+    ),
+  };
 }
 
 function chatIdOf(groupId: string): string {
@@ -1647,17 +1664,26 @@ export class GroupAgent extends Agent<Env, GroupState> {
           if (!email) return { ok: false as const, error: `No email #${id} in this inbox.`, parts: [] as EmailModelPart[] };
           return { ok: true as const, parts: await emailForModel(this.env.R2, email) };
         },
-        toModelOutput: ({ output }) => {
-          if (!output.ok) return { type: "error-text", value: output.error };
-          return {
-            type: "content",
-            value: output.parts.map((part) =>
-              part.type === "text"
-                ? { type: "text" as const, text: part.text }
-                : { type: "file" as const, data: { type: "data" as const, data: part.data }, mediaType: part.mediaType, filename: part.filename },
-            ),
-          };
+        toModelOutput: ({ output }) => emailPartsOutput(output),
+      }),
+      download_email_link: tool({
+        description:
+          "Download a file linked from an email in the inbox (for reports sent as a \"Download\" link instead of an attachment), " +
+          "keep it with the email, and read it like an attachment. Only links that are in that email work.",
+        inputSchema: z.object({ id: z.number().int().describe("The email's id."), url: z.string().describe("The link, exactly as in the email.") }),
+        execute: async ({ id, url }) => {
+          const email = await getEmail(db, groupId, id);
+          if (!email) return { ok: false as const, error: `No email #${id} in this inbox.`, parts: [] as EmailModelPart[] };
+          if (!linksIn(email.text).includes(url)) return { ok: false as const, error: `That link is not in email #${id}. Copy it exactly from the email.`, parts: [] as EmailModelPart[] };
+          try {
+            const attachment = await addEmailAttachment(this.env, email, await downloadLinkedFile(url));
+            const shown = await attachmentForModel(this.env.R2, groupId, attachment);
+            return { ok: true as const, parts: [{ type: "text" as const, text: shown.lines.join("\n") }, ...(shown.file ? [shown.file] : [])] };
+          } catch (error) {
+            return { ok: false as const, error: `Could not download it: ${error instanceof Error ? error.message : String(error)}`, parts: [] as EmailModelPart[] };
+          }
         },
+        toModelOutput: ({ output }) => emailPartsOutput(output),
       }),
       ...(requester
         ? {
