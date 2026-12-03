@@ -24,7 +24,20 @@ import {
   upsertMember,
   voteKeyboard,
 } from "./approvals.ts";
-import { changeKindOf, databaseUrl, hasTools, pluginsOf, proposesChanges, setupForChat } from "./companies.ts";
+import { changeKindOf, databaseUrl, googleKeyOf, hasTools, pluginsOf, proposesChanges, setupForChat } from "./companies.ts";
+import {
+  SHEET_CHANGE_KIND,
+  type SheetChange,
+  appendRows,
+  fitSheetRows,
+  listSheets,
+  readRange,
+  sheetChangePreview,
+  sheetChangeProblem,
+  sheetInfo,
+  spreadsheetId,
+  updateRange,
+} from "./sheets.ts";
 import {
   type ChangeButton,
   type ChangeKind,
@@ -184,6 +197,13 @@ interface VoteMessagePayload {
   lateAttempt?: number;
 }
 
+/** Stands in for a database client when the company has none; any use fails with a clear message. */
+const NO_DATABASE = new Proxy({} as pg.Client, {
+  get() {
+    throw new Error("This company has no database.");
+  },
+});
+
 /** Charts one reply may post. */
 const MAX_CHARTS_PER_REPLY = 3;
 
@@ -250,8 +270,9 @@ export class GroupAgent extends Agent<Env, GroupState> {
     return setup.company;
   }
 
-  /** A kind of change from this group's company's plugins. */
+  /** A kind of change from this group's company's plugins, or the core's sheet change. */
   private changeKind(key: string): ChangeKind | undefined {
+    if (key === SHEET_CHANGE_KIND && this.company.googleServiceAccount) return this.sheetChangeKind();
     return changeKindOf(this.company, key);
   }
 
@@ -266,6 +287,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
       ...(has("tasks") && requester ? this.taskTools(requester) : {}),
       ...(has("files") ? (requester ? this.fileTools(requester) : this.fileReadTools()) : {}),
       ...(has("database") ? this.databaseTools() : {}),
+      ...(has("sheets") ? this.sheetsTools(requester, changes) : {}),
       ...(has("charts") ? this.chartTools(charts) : {}),
       ...(has("web") ? this.webTools(proposesChanges(this.company, assistant) && requester !== null) : {}),
       ...this.pluginReadTools(assistant),
@@ -981,6 +1003,103 @@ export class GroupAgent extends Agent<Env, GroupState> {
     });
   }
 
+  // ---------- Google Sheets (the company's own service account) ----------
+
+  /** Find and read sheets; with a requester, also propose a change saved with a button. */
+  private sheetsTools(requester: Voter | null, changes: number[]): ToolSet {
+    const sheetInput = z.string().describe("The sheet's link (https://docs.google.com/spreadsheets/d/...) or id.");
+    const failed = (error: unknown) => ({ ok: false, error: error instanceof Error ? error.message : String(error) });
+    const idOf = (sheet: string) => {
+      const id = spreadsheetId(sheet);
+      if (!id) throw new Error("That is not a Google Sheets link or id.");
+      return id;
+    };
+    return {
+      list_sheets: tool({
+        description: "List the Google Sheets shared with this company's account, most recently changed first.",
+        inputSchema: z.object({ search: z.string().describe("Words in the sheet's name. Empty for all.") }),
+        execute: async ({ search }) => {
+          try {
+            const key = googleKeyOf(this.env, this.company);
+            return { ok: true, account: key.client_email, sheets: await listSheets(key, search) };
+          } catch (error) {
+            return failed(error);
+          }
+        },
+      }),
+      sheet_info: tool({
+        description: "A sheet's title and its tabs with their sizes. Use before read_sheet to find the right tab.",
+        inputSchema: z.object({ sheet: sheetInput }),
+        execute: async ({ sheet }) => {
+          try {
+            return { ok: true, ...(await sheetInfo(googleKeyOf(this.env, this.company), idOf(sheet))) };
+          } catch (error) {
+            return failed(error);
+          }
+        },
+      }),
+      read_sheet: tool({
+        description: "Read cell values (as shown in the sheet) from a tab or an A1 range of a Google Sheet.",
+        inputSchema: z.object({
+          sheet: sheetInput,
+          range: z.string().describe('A tab name ("Sales") or an A1 range with the tab ("Sales!A1:H100").'),
+        }),
+        execute: async ({ sheet, range }) => {
+          try {
+            const values = await readRange(googleKeyOf(this.env, this.company), idOf(sheet), range);
+            return { ok: true, range, ...fitSheetRows(values) };
+          } catch (error) {
+            return failed(error);
+          }
+        },
+      }),
+      ...(requester
+        ? {
+            propose_sheet_update: tool({
+              description:
+                "Propose writing to a Google Sheet. Nothing changes until a member taps Save under the preview. " +
+                'mode "update" overwrites the range with the values; mode "append" adds the values as new rows after the table in the range (a tab name). ' +
+                "Read the cells first, so the values line up with the columns.",
+              inputSchema: z.object({
+                sheet: sheetInput,
+                mode: z.enum(["update", "append"]),
+                range: z.string().describe('For update, the exact A1 range with the tab ("Sales!B5:D5"); for append, the tab name.'),
+                values: z.array(z.array(z.string())).describe("Rows of cell values, as you would type them (numbers, dates, formulas)."),
+                note: z.string().describe("One line on what the change is for."),
+              }),
+              execute: async (change) => this.proposeChange(SHEET_CHANGE_KIND, change, requester, changes),
+            }),
+          }
+        : {}),
+    };
+  }
+
+  /** The sheet change kind for this group's company: previews read the current cells; Save writes them. */
+  private sheetChangeKind(): ChangeKind<SheetChange> {
+    const key = () => googleKeyOf(this.env, this.company);
+    return {
+      anyMemberMaySave: true,
+      preview: async (change) => {
+        const problem = sheetChangeProblem(change);
+        if (problem) throw new Error(problem);
+        const id = spreadsheetId(change.sheet)!;
+        const info = await sheetInfo(key(), id);
+        const current = change.mode === "update" ? await readRange(key(), id, change.range) : null;
+        return sheetChangePreview(change, info.title, current);
+      },
+      photos: () => [],
+      withChoice: () => {
+        throw new Error("Sheet changes have no choices.");
+      },
+      save: async (change) => {
+        const id = spreadsheetId(change.sheet)!;
+        const write = change.mode === "update" ? updateRange : appendRows;
+        const result = await write(key(), id, change.range, change.values);
+        return { record: result, summary: `${result.updatedCells} cells in ${result.updatedRange}. https://docs.google.com/spreadsheets/d/${id}` };
+      },
+    };
+  }
+
   // ---------- Company database (Postgres, read-only) ----------
 
   private databaseTools() {
@@ -1506,11 +1625,12 @@ export class GroupAgent extends Agent<Env, GroupState> {
     return { ok: true, status: "preview will be posted right after your reply", changeId, preview: text };
   }
 
-  /** The kind's preview text, with a company database connection for its lookups. */
+  /** The kind's preview text, with a company database connection for its lookups when the company has a database. */
   private changePreview(kind: string, change: unknown, requestedBy: string): Promise<string> {
-    return withClient(databaseUrl(this.env, this.company), (client) =>
-      this.changeKind(kind)!.preview(change, { requestedBy, client, sourcesToConfirm: config.web.sourcesToConfirm }),
-    );
+    const preview = (client: pg.Client) =>
+      this.changeKind(kind)!.preview(change, { requestedBy, client, sourcesToConfirm: config.web.sourcesToConfirm });
+    if (!this.company.database) return preview(NO_DATABASE);
+    return withClient(databaseUrl(this.env, this.company), preview);
   }
 
   /**
@@ -1602,7 +1722,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
       return this.updatePreview(change, `Cancelled by ${by.name}. Nothing was changed.`);
     }
 
-    const actAs = accountFor(this.company.changeAccounts, query.from);
+    const actAs = this.changeKind(change.kind)?.anyMemberMaySave ? by.name : accountFor(this.company.changeAccounts, query.from);
     if (!actAs) return void (await answer("Only members linked to an account can save. Ask an admin to add you."));
     if (!(await claimChange(this.env.DB, change.id, "saving", by))) return void (await answer(changeStatusText(change)));
     await answer("Saving…");

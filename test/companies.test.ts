@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { changeKindOf, checkConfig, databaseUrl, pluginsOf, setupForChat } from "../src/companies.ts";
+import { changeKindOf, checkConfig, databaseUrl, googleKeyOf, pluginsOf, setupForChat } from "../src/companies.ts";
 import type { AwegentConfig, CompanyConfig } from "../src/config.ts";
 import { definePlugin } from "../src/plugin.ts";
 import type { ChangeKind } from "../src/changes.ts";
 import config, { acme, globex } from "./fixtures/config.ts";
 
 const env = {
+  GOOGLE_KEY_ACME: JSON.stringify({ client_email: "acme@x.iam.gserviceaccount.com", private_key: "k" }),
+  GOOGLE_KEY_GLOBEX: JSON.stringify({ client_email: "globex@x.iam.gserviceaccount.com", private_key: "k" }),
   HYPERDRIVE: { connectionString: "postgres://acme" },
   HYPERDRIVE_GLOBEX: { connectionString: "postgres://globex" },
 } as unknown as Env;
@@ -71,5 +73,20 @@ describe("checkConfig", () => {
 
   it("refuses database tools for a company without a database", () => {
     expect(() => checkConfig(withCompanies({ globex: { ...globex, database: null } }))).toThrow("needs a database");
+  });
+
+  it("refuses two companies sharing a Google account, and sheets tools without one", () => {
+    const shared = { ...globex, googleServiceAccount: "GOOGLE_KEY_ACME" };
+    expect(() => checkConfig(withCompanies({ acme, globex: shared }))).toThrow("share the Google service account GOOGLE_KEY_ACME");
+    const sheets = { ...globex, assistants: { team: { ...globex.assistants.team, tools: ["sheets" as const] } } };
+    expect(() => checkConfig(withCompanies({ globex: sheets }))).toThrow('has the "sheets" tools, but the company\'s googleServiceAccount is null');
+  });
+});
+
+describe("googleKeyOf", () => {
+  it("uses only the company's own Google account", () => {
+    expect(googleKeyOf(env, acme).client_email).toBe("acme@x.iam.gserviceaccount.com");
+    expect(googleKeyOf(env, { ...globex, googleServiceAccount: "GOOGLE_KEY_GLOBEX" }).client_email).toBe("globex@x.iam.gserviceaccount.com");
+    expect(() => googleKeyOf(env, globex)).toThrow("Globex has no Google service account");
   });
 });

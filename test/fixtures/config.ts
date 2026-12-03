@@ -6,6 +6,7 @@ export const acme = defineCompany({
   description: "a bakery with two shops",
   languageNote: "",
   database: "HYPERDRIVE",
+  googleServiceAccount: "GOOGLE_KEY_ACME",
   plugins: [],
   assistants: {
     cofounders: {
@@ -36,6 +37,7 @@ export const globex = defineCompany({
   description: "a print shop",
   languageNote: "",
   database: "HYPERDRIVE_GLOBEX",
+  googleServiceAccount: null,
   plugins: [],
   assistants: {
     team: {

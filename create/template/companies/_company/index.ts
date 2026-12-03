@@ -11,6 +11,8 @@ export default defineCompany({
   languageNote: "",
   // The Hyperdrive binding in wrangler.jsonc for its Postgres database, or null for none.
   database: "HYPERDRIVE",
+  // The Worker secret with its Google service account key, for the "sheets" tools, or null for none.
+  googleServiceAccount: null,
   // Integrations with outside systems (see the plugins guide). Each assistant lists the ones it uses.
   plugins: [],
   assistants: {

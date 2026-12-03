@@ -51,6 +51,11 @@ export interface ChangeKind<C = any> {
    * preview, for example "book #12 as a draft. https://...".
    */
   save(change: C, context: SaveContext): Promise<{ record: unknown; summary: string }>;
+  /**
+   * Any group member may tap Save, not only members in `changeAccounts`. For kinds that act as
+   * the company itself (for example a sheet change made with the company's service account).
+   */
+  anyMemberMaySave?: boolean;
 }
 
 // ---------- Who may save ----------

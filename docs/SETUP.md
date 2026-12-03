@@ -119,7 +119,22 @@ Dashboard: **Workers & Pages > <worker> > Settings > Build > Connect**, pick the
 
 The build's API token needs D1 to apply migrations. The token Workers Builds creates has only Workers Scripts, KV, R2, and Routes: add **Account > D1 > Edit** to it under **My Profile > API Tokens**.
 
-## 10. Try it
+## 10. Google Sheets (optional)
+
+Assistants with the `sheets` tools find, read, and change Google Sheets. Each company uses its own Google service account, so one company never reaches another's sheets (the core refuses two companies with the same account).
+
+1. In the Google Cloud project, enable the **Google Sheets API** and the **Google Drive API**.
+2. Create a service account for the company (no roles needed) and a JSON key for it.
+3. Store the key as a Worker secret and remove the file:
+
+```bash
+npx wrangler secret put GOOGLE_KEY_<COMPANY> < key.json && rm key.json
+```
+
+4. In the company's file, set `googleServiceAccount: "GOOGLE_KEY_<COMPANY>"` and add `"sheets"` to the assistant's `tools`.
+5. Share each sheet with the service account's email (`client_email` in the key): Viewer to read, Editor to let the group change it. Changes are previews that any group member saves with a button.
+
+## 11. Try it
 
 In the group: `@<bot> hello`, `@<bot> how many orders did we get last week?`, `@<bot> remind me tomorrow at 10:00 to call the bank`, `@<bot> save our pricing notes to notes/pricing.md: ...`, `@<bot> chart sales per day this month`. Within 15 minutes of normal chat the bot turns messages into memories: `@<bot> what do you remember?`.
 

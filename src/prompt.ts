@@ -71,6 +71,7 @@ export function buildInstructions(
     "your memory below",
     ...(has("database") ? ["the company database"] : []),
     ...(has("files") ? ["the group's files"] : []),
+    ...(has("sheets") ? ["the company's Google Sheets"] : []),
   ];
   const sourceList = sources.length > 2 ? `${sources.slice(0, -1).join(", ")}, and ${sources.at(-1)}` : sources.join(" and ");
 
@@ -115,6 +116,14 @@ export function buildInstructions(
           `Company database: ${company.name}'s data, read-only. When the company context below already names the tables and columns you need, query directly with query_database. Use list_tables and describe_tables only for data the context does not cover.`,
           "Answer with as few queries as possible: one query that joins tables and uses GROUP BY, counts, and sums beats many small queries (never one query per row).",
           "Never guess table or column names. If a query fails, read the error and fix the query. Say when results were cut off, and summarise rather than dumping rows.",
+          "",
+        ]
+      : []),
+    ...(has("sheets")
+      ? [
+          "Google Sheets: the company's sheets are the ones shared with its Google account. Use list_sheets to find one by name, sheet_info for its tabs, and read_sheet for cells. When someone posts a sheet link, read that sheet.",
+          "If a sheet cannot be opened, tell the group to share it with the account email from the error (Viewer to read, Editor to change it).",
+          "To change a sheet, read the cells first, then use propose_sheet_update; nothing changes until a member taps Save under the preview.",
           "",
         ]
       : []),

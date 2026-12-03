@@ -22,7 +22,9 @@ export type ToolGroup =
   /** Bar and line charts posted as images. */
   | "charts"
   /** Google Search through Gemini (web_search); with a plugin that proposes changes, also pictures fetched from the web. */
-  | "web";
+  | "web"
+  /** Google Sheets shared with the company's service account: find, read, and change them (each change saved with a button). */
+  | "sheets";
 
 
 /** One assistant: what it is told and what it can do. Several groups may use the same assistant. */
@@ -62,6 +64,12 @@ export interface CompanyConfig<A extends string = string, P extends AwegentPlugi
    * has none. Needed by assistants with the "database" tools or a plugin that proposes changes.
    */
   database: string | null;
+  /**
+   * Name of the Worker secret holding its own Google service account key (the JSON file), or null.
+   * Members share sheets with that account's email. Needed by assistants with the "sheets" tools.
+   * Each company needs its own account, so one company never reaches another's sheets.
+   */
+  googleServiceAccount: string | null;
   /** Integrations with outside systems. Each assistant picks the ones it uses in its `plugins`. */
   plugins: P[];
   /** The assistants, by key. */
