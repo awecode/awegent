@@ -54,6 +54,8 @@ export interface TelegramMessage {
   new_chat_members?: TelegramUser[];
   /** Service message: someone left or was removed. */
   left_chat_member?: TelegramUser;
+  /** Service message: the group was just created (its first members, the bot included, get no new_chat_members). */
+  group_chat_created?: true;
 }
 
 /** A tap on an inline keyboard button. */
@@ -195,8 +197,9 @@ export function mentionsBot(message: TelegramMessage, botUsername: string): bool
   });
 }
 
-/** True when the message is the bot being added to the chat. */
+/** True when the message is the bot being added to the chat, or the chat being created with the bot in it. */
 export function addsBot(message: TelegramMessage, botUsername: string): boolean {
+  if (message.group_chat_created) return true;
   return (message.new_chat_members ?? []).some((user) => user.is_bot && user.username?.toLowerCase() === botUsername.toLowerCase());
 }
 

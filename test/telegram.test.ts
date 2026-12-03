@@ -97,6 +97,9 @@ describe("addsBot", () => {
     const added = message({ text: undefined, new_chat_members: [{ id: 999, is_bot: true, first_name: "Bot", username: "Awegent_Bot" }] });
     expect(addsBot(added, bot.username)).toBe(true);
   });
+  it("is true when a group is created with the bot in it", () => {
+    expect(addsBot(message({ text: undefined, group_chat_created: true }), bot.username)).toBe(true);
+  });
   it("is false for people joining", () => {
     expect(addsBot(message({ new_chat_members: [{ id: 5, is_bot: false, first_name: "Ravi" }] }), bot.username)).toBe(false);
   });
