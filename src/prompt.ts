@@ -36,7 +36,7 @@ export function buildInstructions(
     /** Formatted active scheduled tasks, one per line. */
     tasks: string;
     /** Set when the message did not @mention the bot but it decided to respond. */
-    unaddressed?: { action: "answer" | "proactive" };
+    unaddressed?: { action: "answer" | "proactive" | "always" };
     /** Set when running a scheduled task instead of answering a message. */
     scheduledTask?: { title: string; instruction: string; createdBy: string };
     /** Lines from the assistant's plugins. */
@@ -56,6 +56,11 @@ export function buildInstructions(
     ].join("\n");
   } else if (context.unaddressed?.action === "answer") {
     mode = "The latest message did not @mention you, but it asks the group something you can handle. Handle it properly.";
+  } else if (context.unaddressed?.action === "always") {
+    mode = [
+      "The latest messages did not @mention you, but in this group you answer every message. Reply to them naturally.",
+      `If they need no reply at all (only an "ok" or a thanks), reply with exactly ${SKIP_REPLY} and nothing else.`,
+    ].join("\n");
   } else if (context.unaddressed) {
     mode = [
       "Nobody asked you. Add something only if it is clearly useful, in one or two short sentences:",

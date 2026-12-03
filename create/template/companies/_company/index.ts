@@ -25,12 +25,15 @@ export default defineCompany({
       knowledge: teamKnowledge,
       tools: ["tasks", "files", "database", "charts", "web"],
       plugins: [],
-      chimeIn: true,
+      // When it speaks unmentioned: "judgement" (it decides), "always", or "mentions" (only when
+      // @mentioned or replied to). Members can also change it from the chat.
+      chimeIn: "judgement",
       model: null,
     },
   },
   // Group chat id to assistant. The bot works only in groups a company lists. @mention it in a new
-  // group and it replies with the chat id to add here, for example "-1001234567890": "team".
+  // group and it replies with the chat id to add here, for example "-1001234567890": "team". To give a
+  // group its own chime-in mode: "-1001234567890": { assistant: "team", chimeIn: "mentions" }.
   groups: {},
   // Extra rules for web research: good sources, which prices count, what to name.
   researchNotes: "",

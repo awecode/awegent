@@ -1,7 +1,7 @@
 import { Agent } from "agents";
 import { generateText, isStepCount, tool, type ToolSet } from "ai";
 import { z } from "zod";
-import type { AssistantConfig, CompanyConfig } from "./config.ts";
+import type { AssistantConfig, ChimeInMode, CompanyConfig } from "./config.ts";
 import { config } from "./active-config.ts";
 import {
   type Proposal,
@@ -162,13 +162,15 @@ interface GroupState {
   chimeInScheduleId?: string;
   /** Last unasked (proactive) message, for the cooldown. */
   lastChimeInAt?: number;
+  /** Chime-in mode a member set from the chat; replaces the config's until set back to "default". */
+  chimeInMode?: ChimeInMode;
 }
 
 interface ReplyPayload {
   chatId: number;
   platformMessageId: string;
-  /** Set when the message did not @mention the bot but the chime-in check decided to respond. */
-  unaddressed?: { action: "answer" | "proactive" };
+  /** Set when the message did not @mention the bot but the chime-in check decided to respond, or the mode is "always". */
+  unaddressed?: { action: "answer" | "proactive" | "always" };
 }
 
 interface SendPayload {
@@ -260,6 +262,13 @@ export class GroupAgent extends Agent<Env, GroupState> {
     return setupForChat(chatIdOf(this.name))?.assistant ?? null;
   }
 
+  /** When the bot speaks unmentioned here: the mode set from the chat, else the config's. "mentions" when unlisted. */
+  private get chimeInMode(): ChimeInMode {
+    const setup = setupForChat(chatIdOf(this.name));
+    if (!setup) return "mentions";
+    return this.state.chimeInMode ?? setup.chimeIn;
+  }
+
   /**
    * This group's company. Everything the group's tools reach (database, plugins, Save accounts)
    * comes from it. Throws when the group is no longer listed; callers have checked the assistant first.
@@ -292,6 +301,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
       ...(has("web") ? this.webTools(proposesChanges(this.company, assistant) && requester !== null) : {}),
       ...this.pluginReadTools(assistant),
       ...(requester ? this.pluginTools(assistant, requester, changes) : {}),
+      ...(requester ? this.chimeInTools() : {}),
     };
   }
 
@@ -345,7 +355,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
     if (shouldReply(message, this.bot, config.channels.telegram.replyOn)) {
       await this.cancelChimeIn();
       await this.queue("reply", payload, { id: `reply:${payload.platformMessageId}` });
-    } else if (this.assistant?.chimeIn) {
+    } else if (this.chimeInMode !== "mentions") {
       await this.cancelChimeIn();
       const schedule = await this.schedule(config.chimeIn.waitSeconds, "considerChimeIn", payload);
       this.setState({ ...this.state, chimeInScheduleId: schedule.id });
@@ -419,14 +429,14 @@ export class GroupAgent extends Agent<Env, GroupState> {
       }));
     } catch (error) {
       console.error("LLM call failed", describeError(error));
-      if (payload.unaddressed?.action === "proactive") return; // Nobody asked, so stay quiet.
+      if (payload.unaddressed && payload.unaddressed.action !== "answer") return; // Nobody asked, so stay quiet.
       text = "Sorry, I couldn't reply just now. Please try again in a moment.";
       charts.length = 0;
       changes.length = 0; // Their previews are never posted and expire unsaved.
     }
 
-    // A proactive check may conclude there is nothing worth adding.
-    if (payload.unaddressed?.action === "proactive" && text.trim() === SKIP_REPLY) return;
+    // Unasked, the model may conclude there is nothing worth adding.
+    if (payload.unaddressed && payload.unaddressed.action !== "answer" && text.trim() === SKIP_REPLY) return;
     // With change previews, a short reply goes on top of the first preview: one message, not two.
     const note = changes.length > 0 && text.trim().length <= MAX_PREVIEW_NOTE ? text.trim() : "";
     if (!note) await this.post(payload.chatId, text, { replyToPlatformMessageId: payload.platformMessageId });
@@ -506,7 +516,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
     assistant: AssistantConfig;
     upToMessageId: number;
     tools: ToolSet;
-    unaddressed?: { action: "answer" | "proactive" };
+    unaddressed?: { action: "answer" | "proactive" | "always" };
     scheduledTask?: { title: string; instruction: string; createdBy: string };
     /** Runs on this model instead of the assistant's (a task's retry uses the fallback model). */
     modelId?: string;
@@ -1422,16 +1432,22 @@ export class GroupAgent extends Agent<Env, GroupState> {
 
   /**
    * Schedule callback: after a short quiet period, read the latest messages that did not
-   * @mention the bot and decide to answer, add something useful, or stay quiet.
+   * @mention the bot and decide to answer, add something useful, or stay quiet. In "always"
+   * mode it answers without deciding.
    */
   async considerChimeIn(payload: ReplyPayload): Promise<void> {
     this.setState({ ...this.state, chimeInScheduleId: undefined });
     const groupId = this.name;
-    if (!this.assistant?.chimeIn) return;
+    const mode = this.chimeInMode;
+    if (mode === "mentions") return;
 
     const trigger = await getMessage(this.env.DB, groupId, payload.platformMessageId);
     // Only act on the latest message; anything newer (including a bot reply) wins.
     if (!trigger || (await getLatestMessageId(this.env.DB, groupId)) !== trigger.id) return;
+    if (mode === "always") {
+      await this.reply({ ...payload, unaddressed: { action: "always" } });
+      return;
+    }
 
     const recent = await getRecentMessages(this.env.DB, groupId, trigger.id, 20);
     const memories = await this.selectMemories(chatQuery(recent));
@@ -1458,6 +1474,27 @@ export class GroupAgent extends Agent<Env, GroupState> {
       this.setState({ ...this.state, lastChimeInAt: Date.now() });
     }
     await this.reply({ ...payload, unaddressed: { action: decision.action } });
+  }
+
+  /** set_chime_in_mode: members change when the bot speaks unmentioned in this group. */
+  private chimeInTools() {
+    const configured = setupForChat(chatIdOf(this.name))?.chimeIn ?? "mentions";
+    return {
+      set_chime_in_mode: tool({
+        description:
+          "Change when you speak in this group without being @mentioned. Use it only when a member asks. " +
+          `Modes: "judgement" (you decide: answer questions to the group, stay quiet when members talk among themselves, add useful things unasked), ` +
+          `"always" (answer every message, one reply per burst), "mentions" (only when @mentioned or replied to), ` +
+          `"default" (back to this group's setting from the config, "${configured}"). Now: "${this.chimeInMode}".`,
+        inputSchema: z.object({ mode: z.enum(["judgement", "always", "mentions", "default"]) }),
+        execute: async ({ mode }) => {
+          await this.cancelChimeIn();
+          this.setState({ ...this.state, chimeInMode: mode === "default" ? undefined : mode });
+          console.log(JSON.stringify({ event: "chime-in-mode", group: this.name, mode }));
+          return { mode: this.chimeInMode };
+        },
+      }),
+    };
   }
 
   // ---------- Web search ----------

@@ -27,6 +27,13 @@ export type ToolGroup =
   | "sheets";
 
 
+/**
+ * When the bot speaks without being @mentioned: "judgement" (it decides: answers questions to the
+ * group, stays quiet when members talk among themselves, adds useful things unasked), "always"
+ * (it answers every burst of messages), or "mentions" (only when @mentioned or replied to).
+ */
+export type ChimeInMode = "judgement" | "always" | "mentions";
+
 /** One assistant: what it is told and what it can do. Several groups may use the same assistant. */
 export interface AssistantConfig<PluginName extends string = string> {
   /** Who the assistant is and how it behaves, added to the system prompt. */
@@ -37,10 +44,10 @@ export interface AssistantConfig<PluginName extends string = string> {
   /** Names of plugins (from the top-level `plugins`) whose tools this assistant gets. */
   plugins: PluginName[];
   /**
-   * Read every message, not only @mentions: answer questions asked to the group, stay quiet
-   * when members talk among themselves, and add useful things unasked. Timing is in `chimeIn`.
+   * When it speaks without being @mentioned, in its groups (a group may override it in `groups`,
+   * and members may change it from the chat). Timing is in the top-level `chimeIn`.
    */
-  chimeIn: boolean;
+  chimeIn: ChimeInMode;
   /** Model for its replies and memory, in any format llm.ts accepts. Null uses NUXT_AI_MODEL. */
   model: string | null;
 }
@@ -74,10 +81,11 @@ export interface CompanyConfig<A extends string = string, P extends AwegentPlugi
   /** The assistants, by key. */
   assistants: Record<A, AssistantConfig<NoInfer<P["name"]>>>;
   /**
-   * Group chat id to assistant key. The bot works only in groups listed by some company: any other
-   * group gets nothing. When the bot is @mentioned in an unlisted group, it replies with the chat id to add.
+   * Group chat id to assistant key, or to `{ assistant, chimeIn }` to give the group its own chime-in
+   * mode. The bot works only in groups listed by some company: any other group gets nothing. When
+   * the bot is @mentioned in an unlisted group, it replies with the chat id to add.
    */
-  groups: Record<string, NoInfer<A>>;
+  groups: Record<string, NoInfer<A> | { assistant: NoInfer<A>; chimeIn: ChimeInMode }>;
   /** Extra rules for its web research: good sources, which prices count, what to name. Empty for none. */
   researchNotes: string;
   /**
@@ -173,7 +181,7 @@ export interface AwegentConfig {
     /** Memories found by meaning (Vectorize search on the latest messages) added to the prompt. */
     relevantInPrompt: number;
   };
-  /** Timing for assistants with `chimeIn` on. */
+  /** Timing for groups whose chime-in mode is "judgement" or "always". */
   chimeIn: {
     /** Quiet time after the last message before deciding, so a burst of messages is read together. */
     waitSeconds: number;

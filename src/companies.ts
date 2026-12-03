@@ -1,29 +1,39 @@
 // Which company and assistant run in which group (awegent.config.ts: companies). Everything a
 // group's tools reach (database, plugins, Save accounts) comes from its company here, so one
 // company's groups never see another company's data or connections.
-import type { AssistantConfig, AwegentConfig, CompanyConfig, ToolGroup } from "./config.ts";
+import type { AssistantConfig, AwegentConfig, ChimeInMode, CompanyConfig, ToolGroup } from "./config.ts";
 import type { AwegentPlugin } from "./plugin.ts";
 import type { ChangeKind } from "./changes.ts";
 import { changeKindsOf } from "./plugin.ts";
 import { type ServiceAccountKey, parseServiceAccountKey } from "./google.ts";
 import { config } from "./active-config.ts";
 
-/** A listed group's company (and its key) and assistant. */
+/** A listed group's company (and its key), assistant, and chime-in mode from the config. */
 export interface GroupSetup {
   companyKey: string;
   company: CompanyConfig;
   assistant: AssistantConfig;
+  chimeIn: ChimeInMode;
+}
+
+type GroupEntry = string | { assistant: string; chimeIn: ChimeInMode };
+
+/** A `groups` entry's assistant key and its own chime-in mode, if it sets one. */
+function groupEntry(entry: GroupEntry): { assistantKey: string; chimeIn?: ChimeInMode } {
+  return typeof entry === "string" ? { assistantKey: entry } : { assistantKey: entry.assistant, chimeIn: entry.chimeIn };
 }
 
 /** The company and assistant of a group chat, or null when no company lists the group. */
 export function setupForChat(chatId: number | string, from: AwegentConfig = config): GroupSetup | null {
   const id = String(chatId);
   for (const [companyKey, company] of Object.entries(from.companies)) {
-    const groups: Record<string, string> = company.groups;
+    const groups: Record<string, GroupEntry> = company.groups;
     if (!Object.hasOwn(groups, id)) continue;
     const assistants: Record<string, AssistantConfig> = company.assistants;
-    const key = groups[id]!;
-    return Object.hasOwn(assistants, key) ? { companyKey, company, assistant: assistants[key]! } : null;
+    const { assistantKey, chimeIn } = groupEntry(groups[id]!);
+    if (!Object.hasOwn(assistants, assistantKey)) return null;
+    const assistant = assistants[assistantKey]!;
+    return { companyKey, company, assistant, chimeIn: chimeIn ?? assistant.chimeIn };
   }
   return null;
 }
@@ -73,7 +83,8 @@ export function checkConfig(value: AwegentConfig): void {
   const owner = new Map<string, string>();
   for (const [companyKey, company] of Object.entries(value.companies)) {
     const where = `Company "${companyKey}"`;
-    for (const [chatId, assistantKey] of Object.entries(company.groups as Record<string, string>)) {
+    for (const [chatId, entry] of Object.entries(company.groups as Record<string, GroupEntry>)) {
+      const { assistantKey } = groupEntry(entry);
       const other = owner.get(chatId);
       if (other) throw new Error(`Group ${chatId} is listed by both "${other}" and "${companyKey}".`);
       owner.set(chatId, companyKey);

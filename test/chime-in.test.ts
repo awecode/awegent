@@ -38,6 +38,22 @@ describe("proactive replies", () => {
   });
 });
 
+describe("always mode", () => {
+  it("tells the model it answers every message, skipping only acknowledgements", () => {
+    const text = buildInstructions(config, acme, acme.assistants.cofounders, {
+      groupTitle: "Shop",
+      botUsername: "bot",
+      now: 0,
+      memories: "",
+      tasks: "",
+      unaddressed: { action: "always" },
+    });
+    expect(text).toContain("in this group you answer every message");
+    expect(text).toContain(`reply with exactly ${SKIP_REPLY}`);
+    expect(text).not.toContain("Nobody asked you");
+  });
+});
+
 describe("tools in the prompt", () => {
   const context = { groupTitle: "g", botUsername: "bot", now: 0, memories: "", tasks: "" };
 

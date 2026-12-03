@@ -109,6 +109,8 @@ This checks that the token matches `NUXT_TELEGRAM_BOT_USERNAME`, then points the
 
 The bot works only in the groups a company lists under `groups` in `companies/<key>/index.ts`. @mention it in a new group and it replies with the chat id: add it to the right company, mapped to an assistant, and deploy. If Telegram later upgrades the group to a supergroup, the id changes (it then starts with `-100`); @mention the bot again for the new one.
 
+Each assistant's `chimeIn` sets when it speaks without being @mentioned: `"judgement"` (it decides: answers questions to the group, stays quiet when members talk among themselves, adds useful things unasked), `"always"` (answers every burst of messages), or `"mentions"` (only when @mentioned or replied to). A group can have its own: `"-1001234567890": { assistant: "team", chimeIn: "mentions" }`. Members can also change it from the chat (`@<bot> only answer when mentioned`, `@<bot> go back to the default`).
+
 ## 9. Deploys on push (Workers Builds)
 
 Dashboard: **Workers & Pages > <worker> > Settings > Build > Connect**, pick the repo, then:

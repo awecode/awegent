@@ -16,9 +16,14 @@ const withCompanies = (companies: Record<string, CompanyConfig>): AwegentConfig 
 
 describe("setupForChat", () => {
   it("finds a listed group's company and assistant", () => {
-    expect(setupForChat(-1001)).toEqual({ companyKey: "acme", company: acme, assistant: acme.assistants.cofounders });
+    expect(setupForChat(-1001)).toEqual({ companyKey: "acme", company: acme, assistant: acme.assistants.cofounders, chimeIn: "judgement" });
     expect(setupForChat("-1002")?.assistant).toBe(acme.assistants.operations);
-    expect(setupForChat("-2001")).toEqual({ companyKey: "globex", company: globex, assistant: globex.assistants.team });
+    expect(setupForChat("-2001")).toEqual({ companyKey: "globex", company: globex, assistant: globex.assistants.team, chimeIn: "mentions" });
+  });
+
+  it("uses a group's own chime-in mode over its assistant's", () => {
+    expect(acme.assistants.operations.chimeIn).toBe("judgement");
+    expect(setupForChat("-1002")?.chimeIn).toBe("always");
   });
 
   it("refuses groups no company lists", () => {
@@ -67,6 +72,8 @@ describe("checkConfig", () => {
 
   it("refuses an unknown assistant or plugin", () => {
     expect(() => checkConfig(withCompanies({ globex: { ...globex, groups: { "-2001": "nobody" } } }))).toThrow('unknown assistant "nobody"');
+    const withMode = { ...globex, groups: { "-2001": { assistant: "nobody", chimeIn: "always" as const } } };
+    expect(() => checkConfig(withCompanies({ globex: withMode }))).toThrow('unknown assistant "nobody"');
     const usesPlugin = { ...globex, assistants: { team: { ...globex.assistants.team, plugins: ["shop"] } } };
     expect(() => checkConfig(withCompanies({ globex: usesPlugin }))).toThrow('uses plugin "shop", which the company does not list');
   });
