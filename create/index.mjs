@@ -5,7 +5,7 @@
 // Cloudflare resources (D1, R2, Vectorize, Hyperdrive) with Wrangler. Prints what is left to do.
 //
 // Options:
-//   --core <spec>   where @awegent/core comes from (default below), for example "link:../awegent/packages/core"
+//   --core <spec>   where @awegent/core comes from (default below), for example "link:../awegent"
 
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -15,7 +15,7 @@ import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
 /** The core package, from its public repository. */
-const CORE_DEPENDENCY = "github:awecode/awegent#main&path:packages/core";
+const CORE_DEPENDENCY = "github:awecode/awegent#main";
 const TEMPLATE = fileURLToPath(new URL("./template/", import.meta.url));
 const REPLACE_ME = "REPLACE_ME";
 

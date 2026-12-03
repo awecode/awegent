@@ -133,5 +133,5 @@ The `AI` binding always calls the real gateway, even in local dev.
 
 This repo holds the core and the setup tool:
 
-- `packages/core` (`@awegent/core`): the Worker, its D1 migrations, and the chart font. `@awegent/core/define` is the part config files and plugins import; it loads no Worker runtime, so their tests run in Node.
-- `packages/create` (`create-awegent`): `pnpm create awegent`, with the deployment template in `template/`. Try it against your local core with `node packages/create/index.mjs /tmp/test-os --core link:$PWD/packages/core`.
+- The root (`@awegent/core`): the Worker in `src/`, its D1 migrations, and the chart font. `@awegent/core/define` is the part config files and plugins import; it loads no Worker runtime, so their tests run in Node.
+- `create/` (`create-awegent`): `pnpm create awegent`, with the deployment template in `template/`. Try it against your local core with `node create/index.mjs /tmp/test-os --core link:$PWD`.

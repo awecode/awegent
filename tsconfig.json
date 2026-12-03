@@ -9,6 +9,9 @@
     "skipLibCheck": true,
     "noEmit": true,
     "isolatedModules": true,
-    "verbatimModuleSyntax": true
-  }
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "types": ["./worker-configuration.d.ts"]
+  },
+  "include": ["src", "test"]
 }

@@ -1,7 +1,7 @@
 // Only for `pnpm types`: the bindings and vars the core expects, so its own typecheck and tests
 // have an Env type. Each deployment has its own wrangler.jsonc with real ids (see the template).
 {
-  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "awegent-core-types",
   "main": "src/index.ts",
   "compatibility_date": "2026-10-01",

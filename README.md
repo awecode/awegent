@@ -19,8 +19,8 @@ Each company gets its own small repo: `awegent.config.ts` (assistants, groups, p
 
 ## This repo
 
-- `packages/core` (`@awegent/core`): the Worker, its D1 migrations, and the chart font.
-- `packages/create` (`create-awegent`): the setup tool and the deployment template.
+- The root (`@awegent/core`): the Worker in `src/`, its D1 migrations, and the chart font. Deployments install it with `github:awecode/awegent#main`.
+- `create/` (`create-awegent`): the setup tool and the deployment template.
 
 ```bash
 pnpm install
