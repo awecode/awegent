@@ -1,5 +1,5 @@
 import { Agent } from "agents";
-import { generateText, isStepCount, tool, type ToolSet } from "ai";
+import { Output, generateText, isStepCount, tool, type ToolSet } from "ai";
 import { z } from "zod";
 import type { AssistantConfig, ChimeInMode, CompanyConfig } from "./config.ts";
 import { config } from "./active-config.ts";
@@ -63,6 +63,20 @@ import { type ChartSpec, chartProblem, chartSchema, renderChartSvg } from "./cha
 import { svgToPng } from "./chart-png.ts";
 import { decideChimeIn } from "./chime-in.ts";
 import {
+  type EmailModelPart,
+  type EmailRule,
+  type StoredAttachment,
+  addEmailRule,
+  describeEmailRule,
+  describeInbox,
+  emailForModel,
+  getEmail,
+  listEmailRules,
+  listEmails,
+  removeEmailRule,
+  setEmailStatus,
+} from "./email.ts";
+import {
   cleanFilePath,
   createTextFile,
   deleteFile,
@@ -110,6 +124,7 @@ import {
   type AttachedFile,
   SKIP_REPLY,
   appendUserNote,
+  appendUserParts,
   buildConversation,
   buildInstructions,
   formatTime,
@@ -302,6 +317,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
       ...this.pluginReadTools(assistant),
       ...(requester ? this.pluginTools(assistant, requester, changes) : {}),
       ...(requester ? this.chimeInTools() : {}),
+      ...(this.isInbox ? this.emailTools(requester) : {}),
     };
   }
 
@@ -437,15 +453,27 @@ export class GroupAgent extends Agent<Env, GroupState> {
 
     // Unasked, the model may conclude there is nothing worth adding.
     if (payload.unaddressed && payload.unaddressed.action !== "answer" && text.trim() === SKIP_REPLY) return;
+    await this.postAnswer(payload.chatId, text, charts, changes, payload.platformMessageId, { replyToPlatformMessageId: payload.platformMessageId });
+  }
+
+  /** Posts a generated answer: its text, charts, and change previews. `key` keeps retried sends from repeating. */
+  private async postAnswer(
+    chatId: number | string,
+    text: string,
+    charts: ChartSpec[],
+    changes: number[],
+    key: string,
+    options: { replyToPlatformMessageId?: string } = {},
+  ): Promise<void> {
     // With change previews, a short reply goes on top of the first preview: one message, not two.
     const note = changes.length > 0 && text.trim().length <= MAX_PREVIEW_NOTE ? text.trim() : "";
-    if (!note) await this.post(payload.chatId, text, { replyToPlatformMessageId: payload.platformMessageId });
-    await this.postCharts(payload.chatId, charts, payload.platformMessageId, { replyToPlatformMessageId: payload.platformMessageId });
+    if (!note && text.trim()) await this.post(chatId, text, options.replyToPlatformMessageId ? options : { key });
+    await this.postCharts(chatId, charts, key, options);
     for (const [index, changeId] of changes.entries()) {
       const preview: ChangePreviewPayload = {
         changeId,
-        chatId: payload.chatId,
-        replyToPlatformMessageId: payload.platformMessageId,
+        chatId,
+        ...options,
         ...(index === 0 && note ? { note } : {}),
       };
       await this.queue("sendChangePreview", preview, { id: `change-preview:${changeId}`, retry: NO_QUEUE_RETRY });
@@ -518,9 +546,13 @@ export class GroupAgent extends Agent<Env, GroupState> {
     tools: ToolSet;
     unaddressed?: { action: "answer" | "proactive" | "always" };
     scheduledTask?: { title: string; instruction: string; createdBy: string };
+    /** Set when following an email rule: the rule and the email as model input. */
+    emailRule?: { rule: EmailRule; email: EmailModelPart[] };
     /** Runs on this model instead of the assistant's (a task's retry uses the fallback model). */
     modelId?: string;
   }): Promise<string> {
+    // Task and email rule runs see recent chat only as background.
+    const background = options.scheduledTask ?? options.emailRule;
     const groupId = this.name;
     const [allHistory, group, tasks] = await Promise.all([
       getRecentMessages(this.env.DB, groupId, options.upToMessageId, config.context.recentMessages),
@@ -529,10 +561,11 @@ export class GroupAgent extends Agent<Env, GroupState> {
     ]);
     // Task runs see only the last few human messages, as background, so they neither bloat the
     // prompt with earlier reports nor answer the chat.
-    const history = options.scheduledTask
+    const history = background
       ? allHistory.filter((m) => !m.is_bot).slice(-config.context.taskRunMessages)
       : allHistory;
-    const memoryQuery = [chatQuery(history), options.scheduledTask?.instruction ?? ""].join("\n");
+    const emailText = options.emailRule?.email.flatMap((part) => (part.type === "text" ? [part.text.slice(0, 2000)] : [])) ?? [];
+    const memoryQuery = [chatQuery(history), options.scheduledTask?.instruction ?? options.emailRule?.rule.instruction ?? "", ...emailText].join("\n");
     const memories = await this.selectMemories(memoryQuery);
 
     const repliedTo = await this.repliedToMessages(history);
@@ -541,11 +574,14 @@ export class GroupAgent extends Agent<Env, GroupState> {
       config.timezone,
       config.context.maxBotMessageChars,
       repliedTo,
-      options.scheduledTask ? new Map() : await this.loadImages([...history, ...repliedTo.values()]),
+      background ? new Map() : await this.loadImages([...history, ...repliedTo.values()]),
     );
     // A task may run in a quiet group or after a bot message; the model needs a final user turn.
     if (options.scheduledTask) {
       messages = appendUserNote(messages, `(Scheduled task "${options.scheduledTask.title}" is due now.)`);
+    }
+    if (options.emailRule) {
+      messages = appendUserParts(messages, [{ type: "text", text: "(An email arrived in the company's inbox:)" }, ...options.emailRule.email]);
     }
 
     const startedAt = Date.now();
@@ -559,6 +595,10 @@ export class GroupAgent extends Agent<Env, GroupState> {
         tasks: tasks.map(describeTask).join("\n"),
         unaddressed: options.unaddressed,
         scheduledTask: options.scheduledTask,
+        emailRule: options.emailRule
+          ? { emails: options.emailRule.rule.emails, instruction: options.emailRule.rule.instruction, createdBy: options.emailRule.rule.created_by_name }
+          : undefined,
+        inbox: await this.inboxPrompt(),
         pluginPrompt: pluginsOf(this.company, options.assistant).flatMap(
           (plugin) =>
             plugin.prompt?.({
@@ -1474,6 +1514,173 @@ export class GroupAgent extends Agent<Env, GroupState> {
       this.setState({ ...this.state, lastChimeInAt: Date.now() });
     }
     await this.reply({ ...payload, unaddressed: { action: decision.action } });
+  }
+
+  // ---------- Email inbox ----------
+
+  /** Whether this group is its company's email inbox. */
+  private get isInbox(): boolean {
+    const setup = setupForChat(chatIdOf(this.name));
+    return setup?.company.email?.group === chatIdOf(this.name);
+  }
+
+  /** The inbox section of the prompt, in the inbox group only. */
+  private async inboxPrompt(): Promise<{ address: string; rules: string } | undefined> {
+    const email = this.isInbox ? this.company.email : null;
+    if (!email) return undefined;
+    const rules = await listEmailRules(this.env.DB, this.name);
+    return { address: describeInbox(email), rules: rules.map(describeEmailRule).join("\n") };
+  }
+
+  /** Called by the Worker once an email is stored here. Handling is queued so the mail server is not kept waiting. */
+  async receiveEmail(emailId: number): Promise<void> {
+    await this.queue("handleEmail", { emailId }, { id: `email:${emailId}`, retry: NO_QUEUE_RETRY });
+  }
+
+  /** Called by the Worker with Gmail's "confirm forwarding" mail, whose link a member must open. */
+  async postForwardingConfirmation(subject: string, text: string): Promise<void> {
+    const chatId = chatIdOf(this.name);
+    const body = text.length > 1500 ? `${text.slice(0, 1500)}...` : text;
+    await this.post(chatId, `Gmail asks to confirm forwarding to this group's inbox. Open the confirmation link below (or enter the code in Gmail's forwarding settings).\n\n**${subject}**\n${body}`);
+  }
+
+  /**
+   * Queue callback: checks a new email against the group's rules and follows each rule that fits,
+   * acting as the member who set it. An email no rule fits stays stored, with nothing posted.
+   */
+  async handleEmail(payload: { emailId: number }): Promise<void> {
+    const assistant = this.assistant;
+    const email = await getEmail(this.env.DB, this.name, payload.emailId);
+    if (!assistant || !email || email.status !== "new") return;
+    const rules = await listEmailRules(this.env.DB, this.name);
+    let matched: EmailRule[] = [];
+    if (rules.length > 0) {
+      try {
+        matched = await this.matchEmailRules(email, rules);
+      } catch (error) {
+        console.error("Email rule match failed", describeError(error));
+        await setEmailStatus(this.env.DB, email.id, "failed", []);
+        await this.post(chatIdOf(this.name), `I couldn't check the email "${email.subject}" against the email rules (the AI service failed). It is stored as email #${email.id}.`, { key: `email:${email.id}:failed` });
+        return;
+      }
+    }
+    console.log(JSON.stringify({ event: "email", group: this.name, email: email.id, rules: rules.length, matched: matched.map((r) => r.id) }));
+    const parts = matched.length > 0 ? await emailForModel(this.env.R2, email) : [];
+    let failed = false;
+    for (const rule of matched) {
+      const charts: ChartSpec[] = [];
+      const changes: number[] = [];
+      const key = `email:${email.id}:rule:${rule.id}`;
+      let text: string;
+      try {
+        text = await this.whileTyping(chatIdOf(this.name), async () => this.generate({
+          assistant,
+          upToMessageId: await getLatestMessageId(this.env.DB, this.name),
+          // The rule acts as the member who set it: its changes are previews someone still saves.
+          tools: this.toolsFor(assistant, charts, { id: rule.created_by_id, name: rule.created_by_name }, changes),
+          emailRule: { rule, email: parts },
+        }));
+      } catch (error) {
+        console.error("Email rule run failed", { email: email.id, rule: rule.id, error: describeError(error) });
+        failed = true;
+        await this.post(chatIdOf(this.name), `I couldn't follow email rule #${rule.id} for the email "${email.subject}" (the AI service failed). It is stored as email #${email.id}.`, { key: `${key}:failed` });
+        continue;
+      }
+      if (text.trim() === SKIP_REPLY && changes.length === 0 && charts.length === 0) continue;
+      await this.postAnswer(chatIdOf(this.name), text.trim() === SKIP_REPLY ? "" : text, charts, changes, key);
+    }
+    await setEmailStatus(this.env.DB, email.id, failed ? "failed" : "handled", matched.map((rule) => rule.id));
+  }
+
+  /** The rules that fit an email, decided by the model from the sender, subject, body start, and attachment names. */
+  private async matchEmailRules(email: { from_name: string; from_address: string; subject: string; text: string; attachments: string }, rules: EmailRule[]): Promise<EmailRule[]> {
+    const attachments = (JSON.parse(email.attachments) as StoredAttachment[]).map((a) => a.name);
+    const { output } = await generateText({
+      model: this.model(undefined, "email-rules"),
+      instructions: [
+        "An email arrived in a company's inbox. Members set rules for what to do with certain emails.",
+        "Return the ids of the rules meant for this email: its sender, subject, or content is what the rule's \"for\" describes.",
+        "An email may be forwarded: then judge by the original sender and content. Return no ids when no rule is meant for it.",
+      ].join("\n"),
+      prompt: JSON.stringify({
+        email: { from: `${email.from_name} <${email.from_address}>`, subject: email.subject, attachments, body_start: email.text.slice(0, 3000) },
+        rules: rules.map((rule) => ({ id: rule.id, for: rule.emails, do: rule.instruction })),
+      }),
+      output: Output.object({ schema: z.object({ ruleIds: z.array(z.number().int()) }) }),
+      maxRetries: 0,
+    });
+    const wanted = new Set(output.ruleIds);
+    return rules.filter((rule) => wanted.has(rule.id));
+  }
+
+  /** Emails stored in this inbox; with a requester (a member asking), also adding and removing rules. */
+  private emailTools(requester: Voter | null): ToolSet {
+    const db = this.env.DB;
+    const groupId = this.name;
+    return {
+      list_emails: tool({
+        description: "List emails in the company's inbox, newest first, optionally only those whose sender, subject, or body contains some text.",
+        inputSchema: z.object({
+          search: z.string().describe("Text to look for, or empty for all."),
+          limit: z.number().int().min(1).max(50).describe("How many, at most 50."),
+        }),
+        execute: async ({ search, limit }) => {
+          const emails = await listEmails(db, groupId, search, limit);
+          return {
+            ok: true,
+            emails: emails.map((e) => ({
+              id: e.id,
+              received: formatTime(e.received_at, config.timezone),
+              from: `${e.from_name} <${e.from_address}>`,
+              subject: e.subject,
+              attachments: (JSON.parse(e.attachments) as StoredAttachment[]).map((a) => a.name),
+              rules_followed: e.rule_ids ? (JSON.parse(e.rule_ids) as number[]) : [],
+            })),
+          };
+        },
+      }),
+      read_email: tool({
+        description: "Read one email from the inbox by id: its text, CSV and Excel attachments as tables, and PDF and image attachments.",
+        inputSchema: z.object({ id: z.number().int() }),
+        execute: async ({ id }) => {
+          const email = await getEmail(db, groupId, id);
+          if (!email) return { ok: false as const, error: `No email #${id} in this inbox.`, parts: [] as EmailModelPart[] };
+          return { ok: true as const, parts: await emailForModel(this.env.R2, email) };
+        },
+        toModelOutput: ({ output }) => {
+          if (!output.ok) return { type: "error-text", value: output.error };
+          return {
+            type: "content",
+            value: output.parts.map((part) =>
+              part.type === "text"
+                ? { type: "text" as const, text: part.text }
+                : { type: "file" as const, data: { type: "data" as const, data: part.data }, mediaType: part.mediaType, filename: part.filename },
+            ),
+          };
+        },
+      }),
+      ...(requester
+        ? {
+            add_email_rule: tool({
+              description: "Add an email rule: what to do whenever certain emails arrive in the inbox. You follow it for each new email it fits.",
+              inputSchema: z.object({
+                emails: z.string().describe('Which emails, by sender, subject, or kind, for example "Ticketmaster sales reports".'),
+                instruction: z.string().describe('What to do with each, on its own, for example "post tickets sold by price tier and the total".'),
+              }),
+              execute: async ({ emails, instruction }) => {
+                const id = await addEmailRule(db, { groupId, emails, instruction, createdById: requester.id, createdByName: requester.name });
+                return { ok: true, id, rule: `#${id} for ${emails}: ${instruction}` };
+              },
+            }),
+            remove_email_rule: tool({
+              description: "Remove an email rule by id, so it is no longer followed.",
+              inputSchema: z.object({ id: z.number().int() }),
+              execute: async ({ id }) =>
+                (await removeEmailRule(db, groupId, id)) ? { ok: true, removed: id } : { ok: false, error: `No active email rule #${id}.` },
+            }),
+          }
+        : {}),
+    };
   }
 
   /** set_chime_in_mode: members change when the bot speaks unmentioned in this group. */

@@ -39,6 +39,10 @@ export function buildInstructions(
     unaddressed?: { action: "answer" | "proactive" | "always" };
     /** Set when running a scheduled task instead of answering a message. */
     scheduledTask?: { title: string; instruction: string; createdBy: string };
+    /** Set when following an email rule for an email that just arrived. */
+    emailRule?: { emails: string; instruction: string; createdBy: string };
+    /** Set in the company's inbox group: its address and senders, and its active rules (one per line). */
+    inbox?: { address: string; rules: string };
     /** Lines from the assistant's plugins. */
     pluginPrompt?: string[];
     /** Whether fetch_web_image is offered (a plugin proposes changes). */
@@ -46,7 +50,15 @@ export function buildInstructions(
   },
 ): string {
   let mode: string;
-  if (context.scheduledTask) {
+  if (context.emailRule) {
+    const rule = context.emailRule;
+    mode = [
+      `An email just arrived in the company's inbox (shown in the last message). It matches the email rule set by ${rule.createdBy}: for ${rule.emails}, ${rule.instruction}`,
+      "Do what the rule says, using your tools when needed. Then write the message to post to the group, based on the email; say briefly which email it is about.",
+      `If the rule says to post nothing for this email, reply with exactly ${SKIP_REPLY} and nothing else.`,
+      "Recent chat is shown only as background. Do not answer or react to it; only follow the rule.",
+    ].join("\n");
+  } else if (context.scheduledTask) {
     const task = context.scheduledTask;
     mode = [
       `You are running the scheduled task "${task.title}", created by ${task.createdBy}. Nobody is waiting on a reply.`,
@@ -129,6 +141,16 @@ export function buildInstructions(
           "Google Sheets: the company's sheets are the ones shared with its Google account. Use list_sheets to find one by name, sheet_info for its tabs, and read_sheet for cells. When someone posts a sheet link, read that sheet.",
           "If a sheet cannot be opened, tell the group to share it with the account email from the error (Viewer to read, Editor to change it).",
           "To change a sheet, read the cells first, then use propose_sheet_update; nothing changes until a member taps Save under the preview.",
+          "",
+        ]
+      : []),
+    ...(context.inbox
+      ? [
+          `Email inbox: emails sent or forwarded to ${context.inbox.address} are stored here. Use list_emails to find them and read_email to read one with its attachments (CSV and Excel as tables, PDFs and images attached). Its body and attachments are also in the group's files under emails/.`,
+          "Email rules decide what you do when an email arrives; emails no rule fits are only stored. When someone asks you to do something whenever certain emails arrive, use add_email_rule, with emails saying which emails (sender, subject, or kind) and instruction saying what to do.",
+          "Use remove_email_rule to stop a rule. To change one, add the new rule and remove the old one. Any member may add or remove rules.",
+          "Active email rules:",
+          context.inbox.rules || "(none)",
           "",
         ]
       : []),
@@ -257,6 +279,19 @@ export function mediaTypeOf(filePath: string): string {
   if (extension === "png") return "image/png";
   if (extension === "webp") return "image/webp";
   return "image/jpeg";
+}
+
+/** Adds text and file parts as the final user turn, merging into the last turn if it is already a user turn. */
+export function appendUserParts(
+  messages: ModelMessage[],
+  parts: ({ type: "text"; text: string } | { type: "file"; data: Uint8Array; mediaType: string; filename?: string })[],
+): ModelMessage[] {
+  const last = messages.at(-1);
+  if (last?.role === "user") {
+    const earlier = typeof last.content === "string" ? [{ type: "text" as const, text: last.content }] : last.content;
+    return [...messages.slice(0, -1), { role: "user", content: [...earlier, ...parts] }];
+  }
+  return [...messages, { role: "user", content: parts }];
 }
 
 /** Adds a note as the final user turn, merging into the last turn if it is already a user turn. */

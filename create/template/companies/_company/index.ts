@@ -13,6 +13,9 @@ export default defineCompany({
   database: "HYPERDRIVE",
   // The Worker secret with its Google service account key, for the "sheets" tools, or null for none.
   googleServiceAccount: null,
+  // Its email inbox, or null for none (see the setup guide). For example:
+  // { address: "{{companyKey}}@inbox.example.com", group: "-1001234567890", senders: ["you@example.com"] }
+  email: null,
   // Integrations with outside systems (see the plugins guide). Each assistant lists the ones it uses.
   plugins: [],
   assistants: {

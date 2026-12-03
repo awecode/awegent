@@ -77,10 +77,12 @@ export function googleKeyOf(env: Env, company: CompanyConfig): ServiceAccountKey
  * Throws on a config mistake: a group listed by two companies, sheets tools without a Google
  * service account, an assistant key or plugin a
  * company does not have, two plugins with the same change kind in one company, or database work
- * for a company without a database.
+ * for a company without a database, or an email inbox shared by two companies or in a group the
+ * company does not have.
  */
 export function checkConfig(value: AwegentConfig): void {
   const owner = new Map<string, string>();
+  const emailOwner = new Map<string, string>();
   for (const [companyKey, company] of Object.entries(value.companies)) {
     const where = `Company "${companyKey}"`;
     for (const [chatId, entry] of Object.entries(company.groups as Record<string, GroupEntry>)) {
@@ -104,5 +106,23 @@ export function checkConfig(value: AwegentConfig): void {
         throw new Error(`${where}: assistant "${assistantKey}" has the "sheets" tools, but the company's googleServiceAccount is null.`);
       }
     }
+    if (company.email) {
+      const address = company.email.address.trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) throw new Error(`${where}: email address "${company.email.address}" is not an email address.`);
+      const other = emailOwner.get(address);
+      if (other) throw new Error(`Email address ${address} is used by both "${other}" and "${companyKey}".`);
+      emailOwner.set(address, companyKey);
+      if (!Object.hasOwn(company.groups, company.email.group)) throw new Error(`${where}: email group ${company.email.group} is not one of its groups.`);
+      if (company.email.senders.length === 0) throw new Error(`${where}: email senders is empty, so every email would be rejected.`);
+    }
   }
+}
+
+/** The company whose inbox is `address` (any "+tag" ignored), or null. */
+export function companyForEmail(address: string, from: AwegentConfig = config): { companyKey: string; company: CompanyConfig } | null {
+  const wanted = address.trim().toLowerCase().replace(/\+[^@]*@/, "@");
+  for (const [companyKey, company] of Object.entries(from.companies)) {
+    if (company.email && company.email.address.trim().toLowerCase() === wanted) return { companyKey, company };
+  }
+  return null;
 }

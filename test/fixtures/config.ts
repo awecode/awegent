@@ -7,6 +7,7 @@ export const acme = defineCompany({
   languageNote: "",
   database: "HYPERDRIVE",
   googleServiceAccount: "GOOGLE_KEY_ACME",
+  email: { address: "acme@inbox.example.com", group: "-1001", senders: ["boss@acme.test", "@reports.example.com"] },
   plugins: [],
   assistants: {
     cofounders: {
@@ -38,6 +39,7 @@ export const globex = defineCompany({
   languageNote: "",
   database: "HYPERDRIVE_GLOBEX",
   googleServiceAccount: null,
+  email: null,
   plugins: [],
   assistants: {
     team: {

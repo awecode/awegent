@@ -32,6 +32,9 @@ importers:
       pg:
         specifier: ^8.23.1
         version: 8.23.1
+      postal-mime:
+        specifier: ^4.2.1
+        version: 4.2.1
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -1674,6 +1677,10 @@ packages:
   postal-mime@2.7.6:
     resolution: {integrity: sha512-UUlyE2KlxmvwMGq060onF/VWU3zD6dVW31FwokQ5v26jWd35fbs2MoTFzh+jXnPwAyV2MULMKXcBInGOl5TO6Q==}
 
+  postal-mime@4.2.1:
+    resolution: {integrity: sha512-uFQnu6TPJe5IGzj3ZIjzAYCk7qnVYM3KFvo0JpRFftJKtxJcUSMgTaWsIXDakTKfN71fUULhjNNVbNonim5f0Q==}
+    engines: {node: '>=20'}
+
   postcss@8.5.34:
     resolution: {integrity: sha512-P1Qzj0XXZjMda74C7qiVnBG90UKNbyNUAOeQRBW8X63RsIMV57gevRqjnkELdwtZ/S2/uQFksJhmwuN8xShLPw==}
     engines: {node: ^10 || ^12 || >=14}
@@ -3148,6 +3155,8 @@ snapshots:
   pkce-challenge@5.0.2: {}
 
   postal-mime@2.7.6: {}
+
+  postal-mime@4.2.1: {}
 
   postcss@8.5.34:
     dependencies:

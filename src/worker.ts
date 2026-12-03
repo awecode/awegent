@@ -5,7 +5,8 @@ import { svgToPng } from "./chart-png.ts";
 import { checkLlm } from "./llm.ts";
 import { searchWeb } from "./web.ts";
 import { type ActiveConfig, config, useConfig } from "./active-config.ts";
-import { setupForChat } from "./companies.ts";
+import { companyForEmail, setupForChat } from "./companies.ts";
+import { authResults, bodyText, ensureGroupRow, fromOf, isGmailForwardingConfirmation, parseEmail, senderAllowed, storeEmail } from "./email.ts";
 import { TelegramApi, type TelegramUpdate, addsBot, isGroupChat, mentionsBot } from "./telegram.ts";
 
 /**
@@ -19,7 +20,41 @@ import { TelegramApi, type TelegramUpdate, addsBot, isGroupChat, mentionsBot } f
  */
 export function createWorker(value: ActiveConfig): ExportedHandler<Env> {
   useConfig(value);
-  return { fetch: handleRequest };
+  return { fetch: handleRequest, email: handleEmail };
+}
+
+/**
+ * Mail for a company's inbox address (Cloudflare Email Routing sends it here). Accepted mail is
+ * stored in the company's inbox group and handed to that group's agent; anything else is rejected
+ * with a reason the sender's mail server reports back.
+ */
+async function handleEmail(message: ForwardableEmailMessage, env: Env): Promise<void> {
+  const target = companyForEmail(message.to);
+  const inbox = target?.company.email;
+  if (!target || !inbox) {
+    console.warn(JSON.stringify({ event: "email-rejected", reason: "unknown address", to: message.to }));
+    message.setReject("No such mailbox.");
+    return;
+  }
+  const email = await parseEmail(message.raw);
+  const headerFrom = fromOf(email).address;
+  const auth = authResults(email.headers);
+  const groupId = telegramGroupId(inbox.group);
+  const agent = await getAgentByName(env.GroupAgent, groupId);
+
+  if (isGmailForwardingConfirmation(message.from, headerFrom, auth)) {
+    await agent.postForwardingConfirmation(email.subject ?? "Gmail forwarding confirmation", bodyText(email));
+    return;
+  }
+  if (!senderAllowed(message.from, headerFrom, auth, inbox.senders)) {
+    console.warn(JSON.stringify({ event: "email-rejected", reason: "sender not allowed", company: target.companyKey, from: message.from, headerFrom, auth }));
+    message.setReject("This sender may not send to this mailbox.");
+    return;
+  }
+  await ensureGroupRow(env.DB, groupId, inbox.group);
+  const id = await storeEmail(env, groupId, email, Date.now());
+  console.log(JSON.stringify({ event: "email-stored", company: target.companyKey, id, attachments: email.attachments.length }));
+  if (id !== null) await agent.receiveEmail(id);
 }
 
 async function handleRequest(request: Request, env: Env): Promise<Response> {

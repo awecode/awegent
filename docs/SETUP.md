@@ -136,7 +136,24 @@ npx wrangler secret put GOOGLE_KEY_<COMPANY> < key.json && rm key.json
 4. In the company's file, set `googleServiceAccount: "GOOGLE_KEY_<COMPANY>"` and add `"sheets"` to the assistant's `tools`.
 5. Share each sheet with the service account's email (`client_email` in the key): Viewer to read, Editor to let the group change it. Changes are previews that any group member saves with a button.
 
-## 11. Try it
+## 11. Email inbox (optional)
+
+A company can get an email address. Emails sent or forwarded to it are stored in one of its groups (the text, plus the attachments as files) and handled there by rules members set in the chat, for example `@<bot> when a Ticketmaster sales report arrives, post tickets sold by tier and the total`. Emails no rule fits are only stored; ask the bot about them any time (`@<bot> what did the last sales report say?`). It reads CSV and Excel attachments as tables, and PDFs and images.
+
+1. Use a domain (or subdomain) on Cloudflare whose mail is not used for anything else: Email Routing takes over its MX records.
+2. In the Cloudflare dashboard: the domain > **Email > Email Routing**, enable it and add the DNS records it asks for.
+3. Under **Routing rules**, create a custom address (for example `acme@inbox.example.com`) with the action **Send to a Worker** and pick this Worker.
+4. In the company's file, set:
+
+```ts
+email: { address: "acme@inbox.example.com", group: "-1001234567890", senders: ["you@example.com", "@yourcompany.com"] },
+```
+
+`group` is one of the company's groups. `senders` lists who may send: addresses, or whole domains starting with `@`. Mail from anyone else is rejected.
+
+5. Deploy. To forward a Gmail account's emails, add the address under Gmail **Settings > Forwarding**. Gmail sends a confirmation email: the bot posts it in the group, so open its link there. Then add a Gmail filter that forwards the emails you want.
+
+## 12. Try it
 
 In the group: `@<bot> hello`, `@<bot> how many orders did we get last week?`, `@<bot> remind me tomorrow at 10:00 to call the bank`, `@<bot> save our pricing notes to notes/pricing.md: ...`, `@<bot> chart sales per day this month`. Within 15 minutes of normal chat the bot turns messages into memories: `@<bot> what do you remember?`.
 

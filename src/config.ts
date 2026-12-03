@@ -34,6 +34,18 @@ export type ToolGroup =
  */
 export type ChimeInMode = "judgement" | "always" | "mentions";
 
+export interface EmailConfig {
+  /** The address that receives its emails, for example "nepalaya@inbox.example.com". */
+  address: string;
+  /** Chat id of the group (one of its `groups`) where its emails are stored and handled. */
+  group: string;
+  /**
+   * Who may send: addresses ("someone@example.com") or whole domains ("@example.com"), matched
+   * against the envelope sender or the From header. Mail from anyone else is rejected.
+   */
+  senders: string[];
+}
+
 /** One assistant: what it is told and what it can do. Several groups may use the same assistant. */
 export interface AssistantConfig<PluginName extends string = string> {
   /** Who the assistant is and how it behaves, added to the system prompt. */
@@ -76,6 +88,11 @@ export interface CompanyConfig<A extends string = string, P extends AwegentPlugi
    * Members share sheets with that account's email. Needed by assistants with the "sheets" tools.
    */
   googleServiceAccount: string | null;
+  /**
+   * Its email inbox, or null for none. Emails sent or forwarded to `address` (routed to the Worker by
+   * Cloudflare Email Routing) are stored and handled in `group`, following rules members set there.
+   */
+  email: EmailConfig | null;
   /** Integrations with outside systems. Each assistant picks the ones it uses in its `plugins`. */
   plugins: P[];
   /** The assistants, by key. */
