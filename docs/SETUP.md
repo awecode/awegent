@@ -121,7 +121,7 @@ The build's API token needs D1 to apply migrations. The token Workers Builds cre
 
 ## 10. Google Sheets (optional)
 
-Assistants with the `sheets` tools find, read, and change Google Sheets. Each company uses its own Google service account, so one company never reaches another's sheets (the core refuses two companies with the same account).
+Assistants with the `sheets` tools find, read, and change Google Sheets.
 
 1. In the Google Cloud project, enable the **Google Sheets API** and the **Google Drive API**.
 2. Create a service account for the company (no roles needed) and a JSON key for it.

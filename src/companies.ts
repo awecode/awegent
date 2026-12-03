@@ -64,21 +64,15 @@ export function googleKeyOf(env: Env, company: CompanyConfig): ServiceAccountKey
 }
 
 /**
- * Throws on a config mistake: a group listed by two companies, two companies sharing a Google
- * service account, sheets tools without one, an assistant key or plugin a
+ * Throws on a config mistake: a group listed by two companies, sheets tools without a Google
+ * service account, an assistant key or plugin a
  * company does not have, two plugins with the same change kind in one company, or database work
  * for a company without a database.
  */
 export function checkConfig(value: AwegentConfig): void {
   const owner = new Map<string, string>();
-  const googleAccountOwner = new Map<string, string>();
   for (const [companyKey, company] of Object.entries(value.companies)) {
     const where = `Company "${companyKey}"`;
-    if (company.googleServiceAccount) {
-      const other = googleAccountOwner.get(company.googleServiceAccount);
-      if (other) throw new Error(`Companies "${other}" and "${companyKey}" share the Google service account ${company.googleServiceAccount}; each needs its own.`);
-      googleAccountOwner.set(company.googleServiceAccount, companyKey);
-    }
     for (const [chatId, assistantKey] of Object.entries(company.groups as Record<string, string>)) {
       const other = owner.get(chatId);
       if (other) throw new Error(`Group ${chatId} is listed by both "${other}" and "${companyKey}".`);

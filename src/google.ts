@@ -1,6 +1,6 @@
 // Google APIs as a service account: a signed JWT (RS256, WebCrypto) traded for an access token.
-// Each company has its own service account (config `googleServiceAccount`, the name of the Worker
-// secret holding its JSON key), so a company only reaches what was shared with its own account.
+// Each company names its service account in config `googleServiceAccount` (the name of the Worker
+// secret holding its JSON key).
 
 /** The fields used from a service account's JSON key. */
 export interface ServiceAccountKey {

@@ -75,16 +75,14 @@ describe("checkConfig", () => {
     expect(() => checkConfig(withCompanies({ globex: { ...globex, database: null } }))).toThrow("needs a database");
   });
 
-  it("refuses two companies sharing a Google account, and sheets tools without one", () => {
-    const shared = { ...globex, googleServiceAccount: "GOOGLE_KEY_ACME" };
-    expect(() => checkConfig(withCompanies({ acme, globex: shared }))).toThrow("share the Google service account GOOGLE_KEY_ACME");
+  it("refuses sheets tools without a Google account", () => {
     const sheets = { ...globex, assistants: { team: { ...globex.assistants.team, tools: ["sheets" as const] } } };
     expect(() => checkConfig(withCompanies({ globex: sheets }))).toThrow('has the "sheets" tools, but the company\'s googleServiceAccount is null');
   });
 });
 
 describe("googleKeyOf", () => {
-  it("uses only the company's own Google account", () => {
+  it("uses the Google account the company names", () => {
     expect(googleKeyOf(env, acme).client_email).toBe("acme@x.iam.gserviceaccount.com");
     expect(googleKeyOf(env, { ...globex, googleServiceAccount: "GOOGLE_KEY_GLOBEX" }).client_email).toBe("globex@x.iam.gserviceaccount.com");
     expect(() => googleKeyOf(env, globex)).toThrow("Globex has no Google service account");

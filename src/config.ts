@@ -65,9 +65,8 @@ export interface CompanyConfig<A extends string = string, P extends AwegentPlugi
    */
   database: string | null;
   /**
-   * Name of the Worker secret holding its own Google service account key (the JSON file), or null.
+   * Name of the Worker secret holding a Google service account key (the JSON file), or null.
    * Members share sheets with that account's email. Needed by assistants with the "sheets" tools.
-   * Each company needs its own account, so one company never reaches another's sheets.
    */
   googleServiceAccount: string | null;
   /** Integrations with outside systems. Each assistant picks the ones it uses in its `plugins`. */
