@@ -124,6 +124,23 @@ export function fitRows(rows: unknown[][], maxRows: number): { rows: unknown[][]
   return { rows: kept, truncated: rows.length > maxRows };
 }
 
+/** Runs one statement written by code (not the model) with parameters, read-only and rolled back. */
+export async function runCodeQuery<Row>(
+  client: Client,
+  sql: string,
+  params: unknown[],
+  options: { timeoutSeconds: number },
+): Promise<Row[]> {
+  await client.query("BEGIN READ ONLY");
+  try {
+    await client.query(`SET LOCAL statement_timeout = '${Math.round(options.timeoutSeconds * 1000)}ms'`);
+    const result = await client.query(sql, params);
+    return result.rows as Row[];
+  } finally {
+    await client.query("ROLLBACK").catch(() => {});
+  }
+}
+
 export async function runReadQuery(
   client: Client,
   sql: string,

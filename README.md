@@ -1,6 +1,6 @@
 # awegent
 
-A Telegram bot for a company's group chats, running on Cloudflare Workers. It answers questions from the company's own Postgres data (read-only), draws charts, remembers decisions, runs scheduled tasks, keeps files, searches the web, and asks the group to vote before risky actions. Plugins add tools that propose changes to other systems; a person saves each one with a button.
+A Telegram bot for a company's group chats, running on Cloudflare Workers. It answers questions from the company's own Postgres data (read-only), draws charts, remembers decisions, runs scheduled tasks, keeps files, searches the web, and asks the group to vote before risky actions. Plugins add tools for other systems: read-only reports (also in scheduled tasks, with fixed queries on the company's database) and changes that a person saves with a button.
 
 ## Start
 

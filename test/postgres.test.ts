@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellValue, filterTables, fitRows, prepareReadQuery } from "../src/postgres.ts";
+import { cellValue, filterTables, fitRows, prepareReadQuery, runCodeQuery } from "../src/postgres.ts";
 
 describe("prepareReadQuery", () => {
   it("wraps a SELECT with a row limit one above the cap, so truncation can be detected", () => {
@@ -47,5 +47,31 @@ describe("cellValue and fitRows", () => {
     const fitted = fitRows(rows, 200);
     expect(fitted.truncated).toBe(true);
     expect(fitted.rows.length).toBeLessThan(200);
+  });
+});
+
+describe("runCodeQuery", () => {
+  function fakeClient(fail = false) {
+    const calls: unknown[][] = [];
+    const client = {
+      query: async (...args: unknown[]) => {
+        calls.push(args);
+        if (fail && args.length === 2) throw new Error("boom");
+        return { rows: [{ n: 1 }] };
+      },
+    };
+    return { client: client as unknown as Parameters<typeof runCodeQuery>[0], calls };
+  }
+
+  it("runs the statement with its parameters in a read-only transaction that is rolled back", async () => {
+    const { client, calls } = fakeClient();
+    expect(await runCodeQuery(client, "SELECT $1", [5], { timeoutSeconds: 10 })).toEqual([{ n: 1 }]);
+    expect(calls).toEqual([["BEGIN READ ONLY"], ["SET LOCAL statement_timeout = '10000ms'"], ["SELECT $1", [5]], ["ROLLBACK"]]);
+  });
+
+  it("rolls back when the statement fails", async () => {
+    const { client, calls } = fakeClient(true);
+    await expect(runCodeQuery(client, "SELECT 1", [], { timeoutSeconds: 1 })).rejects.toThrow("boom");
+    expect(calls.at(-1)).toEqual(["ROLLBACK"]);
   });
 });

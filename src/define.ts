@@ -4,7 +4,7 @@
 export { defineCompany, defineConfig } from "./config.ts";
 export type { ApprovalThreshold, AssistantConfig, AwegentConfig, CompanyConfig, Policy, ToolGroup } from "./config.ts";
 export { definePlugin } from "./plugin.ts";
-export type { AwegentPlugin, PluginPromptContext, PluginToolContext } from "./plugin.ts";
+export type { AwegentPlugin, PluginPromptContext, PluginReadContext, PluginToolContext } from "./plugin.ts";
 
 // For plugins that propose changes (see changes.ts and evidence.ts).
 export {

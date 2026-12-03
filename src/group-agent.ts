@@ -83,7 +83,7 @@ import {
 } from "./memory-search.ts";
 import { escapeHtml, markdownToTelegramHtml } from "./markdown.ts";
 import type pg from "pg";
-import { type TableInfo, describeTables, filterTables, listTables, runReadQuery, withClient } from "./postgres.ts";
+import { type TableInfo, describeTables, filterTables, listTables, runCodeQuery, runReadQuery, withClient } from "./postgres.ts";
 import {
   MEMORY_KINDS,
   addMemory,
@@ -268,6 +268,7 @@ export class GroupAgent extends Agent<Env, GroupState> {
       ...(has("database") ? this.databaseTools() : {}),
       ...(has("charts") ? this.chartTools(charts) : {}),
       ...(has("web") ? this.webTools(proposesChanges(this.company, assistant) && requester !== null) : {}),
+      ...this.pluginReadTools(assistant),
       ...(requester ? this.pluginTools(assistant, requester, changes) : {}),
     };
   }
@@ -1442,9 +1443,27 @@ export class GroupAgent extends Agent<Env, GroupState> {
 
   // ---------- Plugins ----------
 
+  /** The read-only tools of the assistant's plugins, for replies and scheduled task runs. */
+  private pluginReadTools(assistant: AssistantConfig): ToolSet {
+    const context = { query: this.pluginQuery };
+    return Object.assign({}, ...pluginsOf(this.company, assistant).map((plugin) => plugin.readTools?.(context) ?? {}));
+  }
+
+  /** A plugin's read-only query on this group's company's database (PluginReadContext.query). */
+  private pluginQuery = async <Row,>(sql: string, params: unknown[] = []): Promise<Row[]> => {
+    const pgConfig = config.data.postgres;
+    if (pgConfig.read === "nobody") throw new Error("Reading the company database is turned off.");
+    return withClient(databaseUrl(this.env, this.company), (client) =>
+      runCodeQuery<Row>(client, sql, params, { timeoutSeconds: pgConfig.queryTimeoutSeconds }),
+    );
+  };
+
   /** The tools of the assistant's plugins, for a reply to `requester`. */
   private pluginTools(assistant: AssistantConfig, requester: Voter, changes: number[]): ToolSet {
-    const context = { proposeChange: (kind: string, change: unknown) => this.proposeChange(kind, change, requester, changes) };
+    const context = {
+      query: this.pluginQuery,
+      proposeChange: (kind: string, change: unknown) => this.proposeChange(kind, change, requester, changes),
+    };
     return Object.assign({}, ...pluginsOf(this.company, assistant).map((plugin) => plugin.tools?.(context) ?? {}));
   }
 
