@@ -1,0 +1,21 @@
+{
+  "name": "{{workerName}}",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.4",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler d1 migrations apply {{workerName}} --remote && wrangler deploy",
+    "types": "wrangler types --strict-vars=false --env-file=.env.example",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@awegent/core": "{{coreDependency}}"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0",
+    "wrangler": "^4.158.0"
+  }
+}

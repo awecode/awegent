@@ -1,0 +1,28 @@
+// Only for `pnpm types`: the bindings and vars the core expects, so its own typecheck and tests
+// have an Env type. Each deployment has its own wrangler.jsonc with real ids (see the template).
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "awegent-core-types",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "rules": [{ "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }],
+  "vars": {
+    "NUXT_AI_GATEWAY_ID": "",
+    "NUXT_AI_VERTEX_PROJECT_ID": "",
+    "NUXT_AI_MODEL": "",
+    "NUXT_AI_WEB_MODEL": "",
+    "NUXT_AI_FALLBACK_MODEL": "",
+    "NUXT_AI_CHIME_IN_MODEL": "",
+    "NUXT_AI_VERTEX_LOCATION": "",
+    "NUXT_TELEGRAM_BOT_USERNAME": ""
+  },
+  "ai": { "binding": "AI" },
+  "images": { "binding": "IMAGES" },
+  "d1_databases": [{ "binding": "DB", "database_name": "awegent", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }],
+  "r2_buckets": [{ "binding": "R2", "bucket_name": "awegent" }],
+  "vectorize": [{ "binding": "VECTORIZE", "index_name": "awegent-memories" }],
+  "durable_objects": { "bindings": [{ "name": "GroupAgent", "class_name": "GroupAgent" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GroupAgent"] }]
+}

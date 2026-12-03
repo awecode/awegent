@@ -1,0 +1,66 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "{{workerName}}",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  // Markdown files (the company context in knowledge/) are bundled as text, and chart fonts as binary data.
+  "rules": [
+    { "type": "Text", "globs": ["**/*.md"], "fallthrough": true },
+    { "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }
+  ],
+  // Keep vars set in the dashboard when deploying.
+  "keep_vars": true,
+
+  // Non-secret settings. Secrets are listed in .env.example.
+  "vars": {
+    // AI Gateway id (the gateway holds the Vertex service account key as BYOK).
+    "NUXT_AI_GATEWAY_ID": "{{workerName}}",
+    // Google Cloud project id that has Vertex AI enabled.
+    "NUXT_AI_VERTEX_PROJECT_ID": "REPLACE_ME",
+    // Model for replies and memory: a Gemini id, or "<provider>/<model>" from the AI Gateway catalog.
+    "NUXT_AI_MODEL": "gemini-3.8-flash",
+    // Gemini model for web searches (Google Search grounding needs a Gemini id).
+    "NUXT_AI_WEB_MODEL": "gemini-3.8-flash",
+    // Used when the main model is out of capacity or too slow. Empty turns it off.
+    "NUXT_AI_FALLBACK_MODEL": "gemini-3.5-flash",
+    // Cheaper model that only decides whether to answer messages that do not @mention the bot.
+    "NUXT_AI_CHIME_IN_MODEL": "gemini-3.5-flash-lite",
+    // Vertex AI location. Newer Gemini models are served only from "global".
+    "NUXT_AI_VERTEX_LOCATION": "global",
+    // Telegram bot username without the @.
+    "NUXT_TELEGRAM_BOT_USERNAME": "{{botUsername}}"
+  },
+
+  // Calls to AI Gateway go through this binding, so no gateway token is needed.
+  "ai": { "binding": "AI" },
+
+  // Cloudflare Images: crops photos for proposed changes. Remote in local dev too.
+  "images": { "binding": "IMAGES", "remote": true },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "{{workerName}}",
+      "database_id": "{{d1Id}}",
+      // The core's migrations; `pnpm run deploy` applies new ones before each deploy.
+      "migrations_dir": "node_modules/@awegent/core/migrations"
+    }
+  ],
+
+  // The company's Postgres, read-only (a login that can only SELECT), query caching off.
+  // Local dev: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE in .env.
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "{{hyperdriveId}}" }],
+
+  // Group files. Each group has its own folder ("<group id>/").
+  "r2_buckets": [{ "binding": "R2", "bucket_name": "{{workerName}}" }],
+
+  // Memory search by meaning. One namespace per group. Remote even in local dev (no local Vectorize).
+  "vectorize": [{ "binding": "VECTORIZE", "index_name": "{{workerName}}-memories", "remote": true }],
+
+  "durable_objects": {
+    "bindings": [{ "name": "GroupAgent", "class_name": "GroupAgent" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GroupAgent"] }]
+}

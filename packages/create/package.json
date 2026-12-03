@@ -1,0 +1,9 @@
+{
+  "name": "create-awegent",
+  "version": "0.1.0",
+  "description": "Set up a new company's awegent deployment: pnpm create awegent <folder>",
+  "type": "module",
+  "bin": { "create-awegent": "./index.mjs" },
+  "files": ["index.mjs", "template"],
+  "engines": { "node": ">=22" }
+}
