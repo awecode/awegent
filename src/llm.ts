@@ -1,6 +1,6 @@
 import { createVertex } from "@ai-sdk/google-vertex/edge";
 import { createAI } from "agents/models/ai-sdk";
-import { generateText, isStepCount, tool, wrapLanguageModel } from "ai";
+import { type ModelMessage, type ToolSet, generateText, isStepCount, tool, wrapLanguageModel } from "ai";
 import { z } from "zod";
 import { config } from "./active-config.ts";
 
@@ -113,6 +113,37 @@ export function isOverloaded(error: unknown): boolean {
 export function thinkingOptions(level: "low" | "medium" | "high") {
   const thinkingConfig = { thinkingLevel: level };
   return { vertex: { thinkingConfig }, google: { thinkingConfig } };
+}
+
+/** Told to the model when a reply used up its steps without an answer. */
+export const OUT_OF_STEPS_NOTE =
+  "(No more tool calls are possible. Answer now from what the tools returned above. If that is not enough, say what you found and what is missing, and ask one short question that would let you finish.)";
+
+/**
+ * One more call, with tools off, for a reply that used up its steps without text: the model answers
+ * from the tool results it already has (`soFar`, the first run's response messages) instead of the
+ * reply failing. The tools stay defined but inactive, so the earlier tool calls stay valid; a second
+ * step lets the model answer if it still calls a tool, which only marks that call invalid.
+ */
+export function answerWithoutTools(
+  run: Pick<Parameters<typeof generateText>[0], "model" | "instructions" | "providerOptions"> & {
+    messages: ModelMessage[];
+    tools: ToolSet;
+    timeoutMs: number;
+  },
+  soFar: ModelMessage[],
+) {
+  return generateText({
+    model: run.model,
+    instructions: run.instructions,
+    messages: [...run.messages, ...soFar, { role: "user", content: OUT_OF_STEPS_NOTE }],
+    tools: run.tools,
+    activeTools: [],
+    providerOptions: run.providerOptions,
+    maxRetries: 0,
+    timeout: { totalMs: run.timeoutMs },
+    stopWhen: isStepCount(2),
+  });
 }
 
 /**

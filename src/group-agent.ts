@@ -104,7 +104,7 @@ import {
   updateMessageText,
   upsertGroup,
 } from "./db.ts";
-import { describeError, languageModel, thinkingOptions, withFallback } from "./llm.ts";
+import { answerWithoutTools, describeError, languageModel, thinkingOptions, withFallback } from "./llm.ts";
 import {
   chatQuery,
   deleteMemoryVectors,
@@ -602,32 +602,35 @@ export class GroupAgent extends Agent<Env, GroupState> {
     }
 
     const startedAt = Date.now();
+    const model = this.model(options.modelId);
+    const instructions = buildInstructions(config, this.company, options.assistant, {
+      groupTitle: group?.title ?? null,
+      botUsername: this.bot.username,
+      now: Date.now(),
+      memories: formatMemories(memories),
+      tasks: tasks.map(describeTask).join("\n"),
+      unaddressed: options.unaddressed,
+      scheduledTask: options.scheduledTask,
+      emailRule: options.emailRule
+        ? { emails: options.emailRule.rule.emails, instruction: options.emailRule.rule.instruction, createdBy: options.emailRule.rule.created_by_name }
+        : undefined,
+      inbox: await this.inboxPrompt(),
+      pluginPrompt: pluginsOf(this.company, options.assistant).flatMap(
+        (plugin) =>
+          plugin.prompt?.({
+            has: (tools) => hasTools(options.assistant, tools),
+            sourcesToConfirm: config.web.sourcesToConfirm,
+          }) ?? [],
+      ),
+      webImages: proposesChanges(this.company, options.assistant),
+    });
+    const providerOptions = thinkingOptions(config.replies.thinkingLevel);
     const result = await generateText({
-      model: this.model(options.modelId),
-      instructions: buildInstructions(config, this.company, options.assistant, {
-        groupTitle: group?.title ?? null,
-        botUsername: this.bot.username,
-        now: Date.now(),
-        memories: formatMemories(memories),
-        tasks: tasks.map(describeTask).join("\n"),
-        unaddressed: options.unaddressed,
-        scheduledTask: options.scheduledTask,
-        emailRule: options.emailRule
-          ? { emails: options.emailRule.rule.emails, instruction: options.emailRule.rule.instruction, createdBy: options.emailRule.rule.created_by_name }
-          : undefined,
-        inbox: await this.inboxPrompt(),
-        pluginPrompt: pluginsOf(this.company, options.assistant).flatMap(
-          (plugin) =>
-            plugin.prompt?.({
-              has: (tools) => hasTools(options.assistant, tools),
-              sourcesToConfirm: config.web.sourcesToConfirm,
-            }) ?? [],
-        ),
-        webImages: proposesChanges(this.company, options.assistant),
-      }),
+      model,
+      instructions,
       messages,
       tools: options.tools,
-      providerOptions: thinkingOptions(config.replies.thinkingLevel),
+      providerOptions,
       // AI Gateway already retries each call (llm.ts), so no second layer of retries here,
       // and a hard limit so a bad spell at Vertex cannot hold a reply for minutes.
       maxRetries: 0,
@@ -637,7 +640,8 @@ export class GroupAgent extends Agent<Env, GroupState> {
       // ends with an answer instead of stopping mid-way with no text. The tools are removed rather
       // than forbidden with toolChoice "none": Gemini sometimes calls a tool anyway, and with "none"
       // the AI SDK fails the whole reply (morning brief, 2026-11-16). With no tools, such a call is
-      // only marked invalid and the next step answers.
+      // only marked invalid; on the last step there is no next step, so answerWithoutTools below
+      // asks once more.
       prepareStep: ({ stepNumber }) =>
         stepNumber >= config.replies.maxSteps - 1 || Date.now() - startedAt > config.replies.answerAfterSeconds * 1000
           ? { activeTools: [] }
@@ -666,6 +670,19 @@ export class GroupAgent extends Agent<Env, GroupState> {
     const text = result.text.trim();
     if (text) return text;
     console.error("Model returned no text", { group: groupId, steps: result.steps.length, toolCalls });
+    if (toolCalls.length > 0) {
+      try {
+        const final = await answerWithoutTools(
+          { model, instructions, messages, tools: options.tools, providerOptions, timeoutMs: config.replies.maxSeconds * 1000 },
+          result.response.messages,
+        );
+        const finalText = final.text.trim();
+        console.log(JSON.stringify({ event: "answer-without-tools", group: groupId, answered: Boolean(finalText), steps: final.steps.length }));
+        if (finalText) return finalText;
+      } catch (error) {
+        console.error("Answer without tools failed", describeError(error));
+      }
+    }
     return toolCalls.length > 0
       ? `I couldn't finish that. I got as far as: ${[...new Set(toolCalls)].join(", ")}. Please ask again, or break it into smaller steps.`
       : "I couldn't produce an answer to that. Please try rephrasing.";
